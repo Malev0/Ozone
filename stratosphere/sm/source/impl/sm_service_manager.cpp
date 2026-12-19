@@ -37,6 +37,19 @@ namespace ams::sm::impl {
             ServiceName::Encode("fsp-srv")
         };
 
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        constexpr auto NativeServiceSpace = ServiceSpaceSet::Ounce;
+        #else
+        constexpr auto NativeServiceSpace = ServiceSpaceSet::Nx;
+        #endif
+
+        /* Process registration currently uses the native service space for all clients. */
+        Result ResolveServiceSpaces(ServiceSpaceSet *out, ServiceSpaceSet spaces) {
+            R_UNLESS(spaces <= ServiceSpaceSet::OunceAndNx, sm::ResultNotAllowed());
+            *out = spaces == ServiceSpaceSet::Default ? NativeServiceSpace : spaces;
+            R_SUCCEED();
+        }
+
         /* Types. */
         struct ProcessInfo {
             os::ProcessId process_id;
@@ -61,6 +74,7 @@ namespace ams::sm::impl {
             bool is_light;
             u8 max_sessions;
             u8 mitm_index;
+            ServiceSpaceSet spaces;
         };
 
         struct MitmInfo {
@@ -79,6 +93,7 @@ namespace ams::sm::impl {
             .is_light                    = false,
             .max_sessions                = 0,
             .mitm_index                  = MitmCountMax,
+            .spaces                      = ServiceSpaceSet::Default,
         };
 
         constexpr const MitmInfo InvalidMitmInfo = {
@@ -308,19 +323,27 @@ namespace ams::sm::impl {
             return GetProcessInfo(process_id) != nullptr;
         }
 
-        ServiceInfo *GetServiceInfo(ServiceName service_name) {
-            /* Find a service with a matching name. */
+        ServiceInfo *GetServiceInfo(ServiceName service_name, ServiceSpaceSet spaces = NativeServiceSpace) {
+            /* A combined registration is visible in either space. */
             for (auto &service_info : g_service_list) {
-                if (service_info.name == service_name) {
+                if (service_info.name == service_name && (static_cast<u32>(service_info.spaces) & static_cast<u32>(spaces)) != 0) {
                     return std::addressof(service_info);
                 }
             }
+            return nullptr;
+        }
 
+        ServiceInfo *GetServiceRegistration(ServiceName service_name, ServiceSpaceSet spaces) {
+            for (auto &service_info : g_service_list) {
+                if (service_info.name == service_name && service_info.spaces == spaces) {
+                    return std::addressof(service_info);
+                }
+            }
             return nullptr;
         }
 
         ServiceInfo *GetFreeServiceInfo() {
-            return GetServiceInfo(InvalidServiceName);
+            return GetServiceRegistration(InvalidServiceName, ServiceSpaceSet::Default);
         }
 
         bool HasServiceInfo(ServiceName service) {
@@ -478,12 +501,12 @@ namespace ams::sm::impl {
             R_RETURN(ConnectToPortImpl(out, service_info->port_h));
         }
 
-        Result RegisterServiceImpl(os::NativeHandle *out, os::ProcessId process_id, ServiceName service, size_t max_sessions, bool is_light) {
+        Result RegisterServiceImpl(os::NativeHandle *out, os::ProcessId process_id, ServiceName service, size_t max_sessions, bool is_light, ServiceSpaceSet spaces) {
             /* Validate service name. */
             R_TRY(ValidateServiceName(service));
 
-            /* Don't try to register something already registered. */
-            R_UNLESS(!HasServiceInfo(service), sm::ResultAlreadyRegistered());
+            /* Reject overlap even if a different space may use the name independently. */
+            R_UNLESS(GetServiceInfo(service, spaces) == nullptr, sm::ResultAlreadyRegistered());
 
             /* Get free service. */
             ServiceInfo *free_service = GetFreeServiceInfo();
@@ -497,6 +520,7 @@ namespace ams::sm::impl {
             free_service->owner_process_id = process_id;
             free_service->max_sessions     = max_sessions;
             free_service->is_light         = is_light;
+            free_service->spaces           = spaces;
 
             /* This might undefer some requests. */
             TriggerResume(service);
@@ -652,7 +676,7 @@ namespace ams::sm::impl {
         R_SUCCEED();
     }
 
-    Result RegisterService(os::NativeHandle *out, os::ProcessId process_id, ServiceName service, size_t max_sessions, bool is_light) {
+    Result RegisterService(os::NativeHandle *out, os::ProcessId process_id, ServiceName service, size_t max_sessions, bool is_light, ServiceSpaceSet spaces) {
         /* Acquire exclusive access to global state. */
         std::scoped_lock lk(g_mutex);
 
@@ -667,20 +691,18 @@ namespace ams::sm::impl {
             R_TRY(ValidateAccessControl(AccessControlEntry(proc->access_control, proc->access_control_size), service, true, false));
         }
 
-        /* Check that the service isn't already registered. */
-        R_UNLESS(!HasServiceInfo(service), sm::ResultAlreadyRegistered());
-
-        R_RETURN(RegisterServiceImpl(out, process_id, service, max_sessions, is_light));
+        R_TRY(ResolveServiceSpaces(std::addressof(spaces), spaces));
+        R_RETURN(RegisterServiceImpl(out, process_id, service, max_sessions, is_light, spaces));
     }
 
     Result RegisterServiceForSelf(os::NativeHandle *out, ServiceName service, size_t max_sessions) {
         /* Acquire exclusive access to global state. */
         std::scoped_lock lk(g_mutex);
 
-        R_RETURN(RegisterServiceImpl(out, os::GetCurrentProcessId(), service, max_sessions, false));
+        R_RETURN(RegisterServiceImpl(out, os::GetCurrentProcessId(), service, max_sessions, false, NativeServiceSpace));
     }
 
-    Result UnregisterService(os::ProcessId process_id, ServiceName service) {
+    Result UnregisterService(os::ProcessId process_id, ServiceName service, ServiceSpaceSet spaces) {
         /* Acquire exclusive access to global state. */
         std::scoped_lock lk(g_mutex);
 
@@ -692,8 +714,9 @@ namespace ams::sm::impl {
             R_UNLESS(HasProcessInfo(process_id), sm::ResultInvalidClient());
         }
 
-        /* Ensure that the service is actually registered. */
-        ServiceInfo *service_info = GetServiceInfo(service);
+        /* Unregister only the corresponding registration, including its full space set. */
+        R_TRY(ResolveServiceSpaces(std::addressof(spaces), spaces));
+        ServiceInfo *service_info = GetServiceRegistration(service, spaces);
         R_UNLESS(service_info != nullptr, sm::ResultNotRegistered());
 
         /* Check if we have permission to do this. */

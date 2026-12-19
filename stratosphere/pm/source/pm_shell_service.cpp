@@ -24,7 +24,17 @@ namespace ams::pm {
     namespace shell {
 
         Result LaunchProgram(os::ProcessId *out_process_id, const ncm::ProgramLocation &loc, u32 launch_flags) {
-            R_RETURN(impl::LaunchProgram(out_process_id, loc, launch_flags));
+            const Result result = impl::LaunchProgram(out_process_id, loc, launch_flags);
+            #if defined(AMS_BUILD_FOR_DEBUGGING) && defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            if (R_FAILED(result)) {
+                char message[128];
+                const int length = util::TSNPrintf(message, sizeof(message), "[pm] LaunchProgram(%016" PRIx64 ") failed: 0x%08x\n", static_cast<u64>(loc.program_id), result.GetValue());
+                if (length > 0) {
+                    static_cast<void>(svc::OutputDebugString(message, std::min<size_t>(length, sizeof(message) - 1)));
+                }
+            }
+            #endif
+            R_RETURN(result);
         }
 
     }

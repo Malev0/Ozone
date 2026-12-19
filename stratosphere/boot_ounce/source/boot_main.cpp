@@ -23,6 +23,13 @@
 
 namespace ams {
 
+    #if defined(AMS_OUNCE_BOOT_FATAL_LOG)
+    namespace boot::fatal_log {
+        Result Register();
+        void Loop();
+    }
+    #endif
+
     namespace boot {
 
         namespace {
@@ -63,11 +70,20 @@ namespace ams {
     void Main() {
         boot::Log("[boot] no T239 hardware init yet; notifying pm that boot finished\n");
 
+        #if defined(AMS_OUNCE_BOOT_FATAL_LOG)
+        R_ABORT_UNLESS(boot::fatal_log::Register());
+        #endif
+
         /* Tell PM to start boot2. */
         R_ABORT_UNLESS(pmshellInitialize());
         R_ABORT_UNLESS(pmshellNotifyBootFinished());
 
         boot::Log("[boot] done\n");
+
+        #if defined(AMS_OUNCE_BOOT_FATAL_LOG)
+        pmshellExit();
+        boot::fatal_log::Loop();
+        #endif
     }
 
 }

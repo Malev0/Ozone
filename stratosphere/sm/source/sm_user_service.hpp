@@ -127,8 +127,13 @@ namespace ams::sm {
 
                 R_RETURN(impl::WaitService(service));
             }
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        private:
+            Result RegisterServiceInSpace(tipc::OutMoveHandle out_h, u32 space_set, ServiceName service, u32 max_sessions, bool is_light);
+            Result UnregisterServiceInSpace(u32 space_set, ServiceName service);
+        #endif
         public:
-            /* Backwards compatibility layer for cmif. */
+            /* Compatibility dispatch for CMIF and the Ounce service-space commands. */
             Result ProcessDefaultServiceCommand(const svc::ipc::MessageBuffer &message_buffer);
     };
     static_assert(sm::impl::IsIUserInterface<UserService>);

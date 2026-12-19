@@ -41,6 +41,14 @@ namespace ams::kern::svc {
             /* If the break isn't a notification, print it. */
             if (!is_notification) {
                 #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+                #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+                if (break_reason == ams::svc::BreakReason_Panic && size == sizeof(u32)) {
+                    u32 result;
+                    if (UserspaceAccess::CopyMemoryFromUser(std::addressof(result), reinterpret_cast<const void *>(address), sizeof(result))) {
+                        MESOSPHERE_RELEASE_LOG("%s: panic result 0x%08x\n", GetCurrentProcess().GetName(), result);
+                    }
+                }
+                #endif
                 PrintBreak(break_reason);
                 #endif
             }

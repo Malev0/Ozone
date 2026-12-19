@@ -19,6 +19,13 @@
 
 namespace ams::sm::impl {
 
+    enum class ServiceSpaceSet : u32 {
+        Default    = 0,
+        Ounce      = 1,
+        Nx         = 2,
+        OunceAndNx = 3,
+    };
+
     /* Client disconnection callback. */
     void OnClientDisconnected(os::ProcessId process_id);
 
@@ -30,9 +37,9 @@ namespace ams::sm::impl {
     Result HasService(bool *out, ServiceName service);
     Result WaitService(ServiceName service);
     Result GetServiceHandle(os::NativeHandle *out, os::ProcessId process_id, ServiceName service);
-    Result RegisterService(os::NativeHandle *out, os::ProcessId process_id, ServiceName service, size_t max_sessions, bool is_light);
+    Result RegisterService(os::NativeHandle *out, os::ProcessId process_id, ServiceName service, size_t max_sessions, bool is_light, ServiceSpaceSet spaces = ServiceSpaceSet::Default);
     Result RegisterServiceForSelf(os::NativeHandle *out, ServiceName service, size_t max_sessions);
-    Result UnregisterService(os::ProcessId process_id, ServiceName service);
+    Result UnregisterService(os::ProcessId process_id, ServiceName service, ServiceSpaceSet spaces = ServiceSpaceSet::Default);
 
     /* Mitm extensions. */
     Result HasMitm(bool *out, ServiceName service);

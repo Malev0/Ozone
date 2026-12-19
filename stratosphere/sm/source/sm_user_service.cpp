@@ -64,6 +64,29 @@ namespace ams::sm {
 
     }
 
+    #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+    Result UserService::RegisterServiceInSpace(tipc::OutMoveHandle out_h, u32 space_set, ServiceName service, u32 max_sessions, bool is_light) {
+        R_UNLESS(m_initialized, sm::ResultInvalidClient());
+
+        const Result result = impl::RegisterService(out_h.GetPointer(), m_process_id, service, max_sessions, is_light, static_cast<impl::ServiceSpaceSet>(space_set));
+        #if defined(AMS_BUILD_FOR_DEBUGGING)
+        if (R_FAILED(result)) {
+            char buf[0x80];
+            const int len = util::TSNPrintf(buf, sizeof(buf), "[sm] pid %lu cannot register \"%.*s\" in space set %u: 0x%08x\n",
+                                            m_process_id.value, static_cast<int>(sizeof(service.name)), service.name, space_set, result.GetValue());
+            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+        }
+        #endif
+        R_RETURN(result);
+    }
+
+    Result UserService::UnregisterServiceInSpace(u32 space_set, ServiceName service) {
+        R_UNLESS(m_initialized, sm::ResultInvalidClient());
+
+        R_RETURN(impl::UnregisterService(m_process_id, service, static_cast<impl::ServiceSpaceSet>(space_set)));
+    }
+    #endif
+
     Result UserService::ProcessDefaultServiceCommand(const svc::ipc::MessageBuffer &message_buffer) {
         /* Parse the hipc headers. */
         const svc::ipc::MessageBuffer::MessageHeader message_header(message_buffer);
@@ -71,6 +94,25 @@ namespace ams::sm {
 
         /* Get the request tag. */
         const auto tag = message_header.GetTag();
+
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        /* Ounce requests add a space selector before the usual four-word payload. */
+        constexpr u16 RegisterServiceTag = 0x10 + 2;
+        if (tag == RegisterServiceTag) {
+            if (message_header.GetRawCount() == 5) {
+                R_RETURN((tipc::impl::InvokeServiceCommandImpl<RegisterServiceTag, &UserService::RegisterServiceInSpace>(this, message_buffer)));
+            }
+            R_RETURN((tipc::impl::InvokeServiceCommandImpl<RegisterServiceTag, &UserService::RegisterService>(this, message_buffer)));
+        }
+
+        constexpr u16 UnregisterServiceTag = 0x10 + 3;
+        if (tag == UnregisterServiceTag) {
+            if (message_header.GetRawCount() == 3) {
+                R_RETURN((tipc::impl::InvokeServiceCommandImpl<UnregisterServiceTag, &UserService::UnregisterServiceInSpace>(this, message_buffer)));
+            }
+            R_RETURN((tipc::impl::InvokeServiceCommandImpl<UnregisterServiceTag, &UserService::UnregisterService>(this, message_buffer)));
+        }
+        #endif
 
         /* Handle the case where we received a control request. */
         if (tag == CmifCommandType_Control || tag == CmifCommandType_ControlWithContext) {

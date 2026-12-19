@@ -19,11 +19,22 @@
 #include <stratosphere/sm/sm_types.hpp>
 #include <stratosphere/tipc.hpp>
 
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+/* Ounce SM accepts two layouts for the service-space commands. The service dispatches both. */
+#define AMS_SM_I_USER_REGISTER_SERVICE(C, H)
+#define AMS_SM_I_USER_UNREGISTER_SERVICE(C, H)
+#else
+#define AMS_SM_I_USER_REGISTER_SERVICE(C, H) \
+    AMS_TIPC_METHOD_INFO(C, H,     2, Result, RegisterService,                  (tipc::OutMoveHandle out_h, sm::ServiceName service, u32 max_sessions, bool is_light),            (out_h, service, max_sessions, is_light))
+#define AMS_SM_I_USER_UNREGISTER_SERVICE(C, H) \
+    AMS_TIPC_METHOD_INFO(C, H,     3, Result, UnregisterService,                (sm::ServiceName service),                                                                        (service))
+#endif
+
 #define AMS_SM_I_USER_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                        \
     AMS_TIPC_METHOD_INFO(C, H,     0, Result, RegisterClient,                   (const tipc::ClientProcessId client_process_id),                                                  (client_process_id))                      \
     AMS_TIPC_METHOD_INFO(C, H,     1, Result, GetServiceHandle,                 (tipc::OutMoveHandle out_h, sm::ServiceName service),                                             (out_h, service))                         \
-    AMS_TIPC_METHOD_INFO(C, H,     2, Result, RegisterService,                  (tipc::OutMoveHandle out_h, sm::ServiceName service, u32 max_sessions, bool is_light),            (out_h, service, max_sessions, is_light)) \
-    AMS_TIPC_METHOD_INFO(C, H,     3, Result, UnregisterService,                (sm::ServiceName service),                                                                        (service))                                \
+    AMS_SM_I_USER_REGISTER_SERVICE(C, H)                                                                                                                                                                                    \
+    AMS_SM_I_USER_UNREGISTER_SERVICE(C, H)                                                                                                                                                                                  \
     AMS_TIPC_METHOD_INFO(C, H,     4, Result, DetachClient,                     (const tipc::ClientProcessId client_process_id),                                                  (client_process_id))                      \
     AMS_TIPC_METHOD_INFO(C, H, 65000, Result, AtmosphereInstallMitm,            (tipc::OutMoveHandle srv_h, tipc::OutMoveHandle qry_h, sm::ServiceName service),                  (srv_h, qry_h, service))                  \
     AMS_TIPC_METHOD_INFO(C, H, 65001, Result, AtmosphereUninstallMitm,          (sm::ServiceName service),                                                                        (service))                                \

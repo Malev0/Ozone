@@ -17,7 +17,29 @@
 #include <stratosphere.hpp>
 #include "spl_secure_monitor_manager.hpp"
 
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+namespace ams::spl::impl {
+
+    struct OunceDeviceId {
+        u8 bytes[0xD];
+    };
+
+}
+
+#define AMS_SPL_I_OUNCE_GENERAL_EXTENSION(C, H) \
+    AMS_SF_METHOD_INFO(C, H, 2, Result, GetDeviceId, (sf::Out<spl::impl::OunceDeviceId> out), (out)) \
+    AMS_SF_METHOD_INFO(C, H, 4, Result, GetCommand4Value, (sf::Out<u32> out), (out))
+
+AMS_SF_DEFINE_INTERFACE_WITH_BASE(ams::spl::impl, IOunceGeneralInterface, ::ams::spl::impl::IGeneralInterface, AMS_SPL_I_OUNCE_GENERAL_EXTENSION, 0x127DDBD0)
+#endif
+
 namespace ams::spl {
+
+    #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+    using GeneralServiceInterface = spl::impl::IOunceGeneralInterface;
+    #else
+    using GeneralServiceInterface = spl::impl::IGeneralInterface;
+    #endif
 
     class GeneralService {
         protected:
@@ -41,6 +63,20 @@ namespace ams::spl {
             Result GenerateRandomBytes(const sf::OutPointerBuffer &out) {
                 R_RETURN(m_manager.GenerateRandomBytes(out.GetPointer(), out.GetSize()));
             }
+
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            Result GetDeviceId(sf::Out<spl::impl::OunceDeviceId> out) {
+                /* The virtual console has no provisioned device ID. */
+                out.SetValue({});
+                R_SUCCEED();
+            }
+
+            Result GetCommand4Value(sf::Out<u32> out) {
+                /* The documented retail reply is normally zero. */
+                out.SetValue(0);
+                R_SUCCEED();
+            }
+            #endif
 
             Result IsDevelopment(sf::Out<bool> is_dev) {
                 R_RETURN(m_manager.IsDevelopment(is_dev.GetPointer()));

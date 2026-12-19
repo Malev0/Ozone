@@ -82,7 +82,7 @@ namespace ams {
                     sf::ExpHeapAllocator *m_allocator;
                     spl::SecureMonitorManager *m_secure_monitor_manager;
                     spl::GeneralService m_general_service;
-                    sf::UnmanagedServiceObjectByPointer<spl::impl::IGeneralInterface, spl::GeneralService> m_general_service_object;
+                    sf::UnmanagedServiceObjectByPointer<spl::GeneralServiceInterface, spl::GeneralService> m_general_service_object;
                     spl::RandomService m_random_service;
                     sf::UnmanagedServiceObjectByPointer<spl::impl::IRandomInterface, spl::RandomService> m_random_service_object;
                 public:
@@ -115,7 +115,13 @@ namespace ams {
                     case PortIndex_Random:
                         R_RETURN(this->AcceptImpl(server, m_random_service_object.GetShared()));
                     case PortIndex_Crypto:
+                        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                        /* Ounce spl:mig shares the general command IDs with spl:.
+                         * Its migration-specific operations are unavailable in the emulator. */
+                        R_RETURN(this->AcceptImpl(server, m_general_service_object.GetShared()));
+                        #else
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::ICryptoInterface, spl::CryptoService>(m_allocator, m_secure_monitor_manager)));
+                        #endif
                     case PortIndex_Fs:
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::IFsInterface,     spl::FsService>(m_allocator, m_secure_monitor_manager)));
                     case PortIndex_Ssl:
