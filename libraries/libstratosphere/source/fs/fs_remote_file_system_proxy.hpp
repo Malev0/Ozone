@@ -343,6 +343,11 @@ namespace ams::fs {
                 AMS_ABORT("TODO");
             }
 
+            Result CreateSaveDataFileSystemWithCreationInfo2(const fs::SaveDataCreationInfo2 &creation_info) {
+                AMS_UNUSED(creation_info);
+                AMS_ABORT("TODO");
+            }
+
             Result GetFsVariant(ams::sf::Out<u8> out) {
                 AMS_UNUSED(out);
                 AMS_ABORT("TODO");

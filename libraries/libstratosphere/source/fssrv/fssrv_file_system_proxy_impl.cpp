@@ -183,6 +183,21 @@ namespace ams::fssrv {
         R_RETURN(emu::CreateSaveData(attribute, creation_info));
     }
 
+    Result FileSystemProxyImpl::CreateSaveDataFileSystemWithCreationInfo2(const fs::SaveDataCreationInfo2 &creation_info) {
+        /* Command 37 [14.0.0+]: the attribute and creation parameters in one 0x200-byte struct. */
+        const fs::SaveDataCreationInfo info = {
+            .size         = creation_info.size,
+            .journal_size = creation_info.journal_size,
+            .block_size   = creation_info.block_size,
+            .owner_id     = creation_info.owner_id,
+            .flags        = creation_info.flags,
+            .space_id     = creation_info.space_id,
+            .pseudo       = creation_info.is_pseudo,
+            .reserved     = {},
+        };
+        R_RETURN(emu::CreateSaveData(creation_info.attribute, info));
+    }
+
     Result FileSystemProxyImpl::RegisterSaveDataFileSystemAtomicDeletion(const ams::sf::InBuffer &save_data_ids) {
         R_RETURN(NotImplementedForEmulator("RegisterSaveDataFileSystemAtomicDeletion"));
     }

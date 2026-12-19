@@ -65,7 +65,7 @@ namespace ams::boot::fatal_log {
 
         /* After the boot settles, ask the debug kernel for every thread's state and call */
         /* stack, so threads stuck waiting on a service or device show where they wait.    */
-        constexpr TimeSpan ThreadDumpDelay = TimeSpan::FromSeconds(15);
+        constexpr TimeSpan ThreadDumpDelay = TimeSpan::FromSeconds(30);
 
         alignas(os::ThreadStackAlignment) constinit u8 g_dump_thread_stack[0x2000];
         constinit os::ThreadType g_dump_thread;

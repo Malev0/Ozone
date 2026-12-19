@@ -452,6 +452,13 @@ namespace ams::kern::arch::arm64 {
                 uintptr_t far, esr, data;
                 GetCurrentThread().RestoreDebugParams(std::addressof(far), std::addressof(esr), std::addressof(data));
 
+                #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+                /* The user exception handler gave the exception back: say so, since JIT debug below is silent. */
+                MESOSPHERE_RELEASE_LOG("%s: user exception handler returned 0x%08x: esr=%08lx far=%016lx pc=%016lx lr=%016lx\n",
+                                       GetCurrentProcess().GetName(), user_result.GetValue(), static_cast<unsigned long>(esr),
+                                       static_cast<unsigned long>(far), static_cast<unsigned long>(e_ctx->pc), static_cast<unsigned long>(e_ctx->x[30]));
+                #endif
+
                 /* Pre-process exception registers as needed. */
                 const u64 ec = (esr >> 26) & 0x3F;
                 if (ec == EsrEc_InstructionAbortEl0 || ec == EsrEc_DataAbortEl0) {

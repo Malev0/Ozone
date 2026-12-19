@@ -110,6 +110,7 @@ namespace ams::fssrv {
             Result GetRightsIdAndKeyGenerationByPath(ams::sf::Out<fs::RightsId> out, ams::sf::Out<u8> out_key_generation, const fssrv::sf::FspPath &path, fs::ContentAttributes attr);
             Result SetCurrentPosixTimeWithTimeDifference(s64 posix_time, s32 time_difference);
             Result NotifyErrorContextServiceReady();
+            Result CreateSaveDataFileSystemWithCreationInfo2(const fs::SaveDataCreationInfo2 &creation_info);
             Result GetFsVariant(ams::sf::Out<u8> out);
             Result GetFreeSpaceSizeForSaveData(ams::sf::Out<s64> out, u8 space_id);
             Result VerifySaveDataFileSystemBySaveDataSpaceId();

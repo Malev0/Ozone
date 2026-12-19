@@ -139,6 +139,27 @@ namespace ams::fs {
         }
     };
     static_assert(sizeof(SaveDataAttribute) == 0x40);
+
+    /* CreateSaveDataFileSystemWithCreationInfo2 (fsp-srv 37, 14.0.0+). Layout from how the Switch 2 */
+    /* es fills it for its system saves; the fields after is_pseudo are not known yet.               */
+    struct SaveDataCreationInfo2 : public ams::sf::LargeData {
+        u32 version;                  /* 0x00010000 */
+        u8 reserved_04[4];
+        SaveDataAttribute attribute;  /* 0x08 */
+        s64 size;                     /* 0x48 */
+        s64 journal_size;             /* 0x50 */
+        s64 block_size;               /* 0x58 */
+        u64 owner_id;                 /* 0x60 */
+        u32 flags;                    /* 0x68 */
+        SaveDataSpaceId space_id;     /* 0x6C */
+        bool is_pseudo;               /* 0x6D */
+        u8 reserved_6e[0x200 - 0x6E];
+    };
+    static_assert(util::is_pod<SaveDataCreationInfo2>::value);
+    static_assert(sizeof(SaveDataCreationInfo2) == 0x200);
+    static_assert(offsetof(SaveDataCreationInfo2, attribute) == 0x08);
+    static_assert(offsetof(SaveDataCreationInfo2, size) == 0x48);
+    static_assert(offsetof(SaveDataCreationInfo2, space_id) == 0x6C);
     static_assert(std::is_trivially_destructible<SaveDataAttribute>::value);
 
     constexpr inline bool operator<(const SaveDataAttribute &lhs, const SaveDataAttribute &rhs) {
