@@ -48,6 +48,12 @@ namespace ams::ldr {
                 R_RETURN(this->SetProgramArgument(program_id, args.GetPointer(), args.GetSize()));
             }
 
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            Result SetProgramArgument(ncm::ProgramId program_id, const sf::InMapAliasBuffer &args) {
+                R_RETURN(this->SetProgramArgument(program_id, args.GetPointer(), args.GetSize()));
+            }
+            #endif
+
             Result FlushArguments();
 
             Result GetProcessModuleInfo(sf::Out<u32> count, const sf::OutPointerArray<ModuleInfo> &out, os::ProcessId process_id) {

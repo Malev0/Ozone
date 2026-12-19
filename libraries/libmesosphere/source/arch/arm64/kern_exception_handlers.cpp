@@ -457,6 +457,22 @@ namespace ams::kern::arch::arm64 {
                 MESOSPHERE_RELEASE_LOG("%s: user exception handler returned 0x%08x: esr=%08lx far=%016lx pc=%016lx lr=%016lx\n",
                                        GetCurrentProcess().GetName(), user_result.GetValue(), static_cast<unsigned long>(esr),
                                        static_cast<unsigned long>(far), static_cast<unsigned long>(e_ctx->pc), static_cast<unsigned long>(e_ctx->x[30]));
+                #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+                /* Walk bounded user frame records only on an unhandled user fault. */
+                uintptr_t fp = e_ctx->x[29];
+                for (int depth = 0; depth < 10 && fp != 0 && util::IsAligned(fp, 16); ++depth) {
+                    uintptr_t frame[2];
+                    if (!GetCurrentProcess().GetPageTable().Contains(fp, sizeof(frame)) ||
+                        !UserspaceAccess::CopyMemoryFromUser(frame, reinterpret_cast<const void *>(fp), sizeof(frame))) {
+                        break;
+                    }
+                    MESOSPHERE_RELEASE_LOG("  frame %d: fp=%016lx lr=%016lx\n", depth, fp, frame[1]);
+                    if (frame[0] <= fp) {
+                        break;
+                    }
+                    fp = frame[0];
+                }
+                #endif
                 #endif
 
                 /* Pre-process exception registers as needed. */
