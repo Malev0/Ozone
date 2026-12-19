@@ -90,7 +90,23 @@ namespace ams::kern {
 
         /* Lock the pages. */
         bool is_io{};
+        #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+        /* Switch 2 (kernel 27): vi2 maps the display's IO aperture (Io memory from its NPDM ranges) */
+        /* into a device address space without NotIoRegister, so only mappings that carry the flag  */
+        /* are limited to heap memory. Io memory with the flag is still refused below.              */
+        const bool check_heap = (flags & ams::svc::MapDeviceAddressSpaceFlag_NotIoRegister) != 0;
+        {
+            const Result lock_result = page_table->LockForMapDeviceAddressSpace(std::addressof(is_io), process_address, size, ConvertToKMemoryPermission(device_perm), is_aligned, check_heap);
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            if (R_FAILED(lock_result)) {
+                MESOSPHERE_LOG("DeviceAddressSpace::Map(%lx, %lx -> dev %lx, option %x, aligned %d) for %s: %08x\n", GetInteger(process_address), size, device_address, option, is_aligned, GetCurrentProcess().GetName(), lock_result.GetValue());
+            }
+            #endif
+            R_TRY(lock_result);
+        }
+        #else
         R_TRY(page_table->LockForMapDeviceAddressSpace(std::addressof(is_io), process_address, size, ConvertToKMemoryPermission(device_perm), is_aligned, true));
+        #endif
 
         /* Ensure that if we fail, we don't keep unmapped pages locked. */
         ON_RESULT_FAILURE { MESOSPHERE_R_ABORT_UNLESS(page_table->UnlockForDeviceAddressSpace(process_address, size)); };
@@ -128,7 +144,21 @@ namespace ams::kern {
         KScopedLightLock pt_lk = page_table->AcquireDeviceMapLock();
 
         /* Lock the pages. */
+        #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+        {
+            /* As in Map(): IoRegister ranges (mapped with the NotIoRegister flag clear) are not heap. */
+            const bool check_heap = !page_table->IsDeviceMapIoRegister(process_address, size);
+            const Result lock_result = page_table->LockForUnmapDeviceAddressSpace(process_address, size, check_heap);
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            if (R_FAILED(lock_result)) {
+                MESOSPHERE_LOG("DeviceAddressSpace::Unmap(%lx, %lx -> dev %lx) for %s: %08x\n", GetInteger(process_address), size, device_address, GetCurrentProcess().GetName(), lock_result.GetValue());
+            }
+            #endif
+            R_TRY(lock_result);
+        }
+        #else
         R_TRY(page_table->LockForUnmapDeviceAddressSpace(process_address, size, true));
+        #endif
 
         /* Unmap the pages. */
         {

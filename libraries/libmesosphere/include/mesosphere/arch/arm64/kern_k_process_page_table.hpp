@@ -179,6 +179,10 @@ namespace ams::kern::arch::arm64 {
                 R_RETURN(m_page_table.LockForMapDeviceAddressSpace(out_is_io, address, size, perm, is_aligned, check_heap));
             }
 
+            bool IsDeviceMapIoRegister(KProcessAddress address, size_t size) {
+                return m_page_table.IsDeviceMapIoRegister(address, size);
+            }
+
             Result LockForUnmapDeviceAddressSpace(KProcessAddress address, size_t size, bool check_heap) {
                 R_RETURN(m_page_table.LockForUnmapDeviceAddressSpace(address, size, check_heap));
             }

@@ -440,7 +440,11 @@ namespace ams::ldr {
 
             /* Set Enable ASLR. */
             if (!(ldr_flags & CreateProcessParameterFlag_DisableAslr)) {
-                flags |= svc::CreateProcessParameterFlag_EnableAslr;
+                if (IsAslrDisabledBySdCard(meta->aci->program_id)) {
+                    AMS_LOG("[ldr] %016" PRIx64 ": ASLR disabled by the SD card\n", meta->aci->program_id.value);
+                } else {
+                    flags |= svc::CreateProcessParameterFlag_EnableAslr;
+                }
             }
 
             /* Set Is Application. */

@@ -124,7 +124,7 @@ namespace ams::kern::board::qemu::virt {
     Result KDevicePageTable::Attach(ams::svc::DeviceName device_name, u64 space_address, u64 space_size) {
         #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
         /* Research emulator: record which device each driver attaches (the Switch 2's list is unknown). */
-        MESOSPHERE_LOG("AttachDeviceAddressSpace(device %d, space %016lx+%lx)\n", static_cast<int>(device_name), space_address, space_size);
+        MESOSPHERE_LOG("AttachDeviceAddressSpace(device %d, space %016lx+%lx) for %s\n", static_cast<int>(device_name), space_address, space_size, GetCurrentProcess().GetName());
         #else
         MESOSPHERE_UNUSED(space_address, space_size);
         #endif

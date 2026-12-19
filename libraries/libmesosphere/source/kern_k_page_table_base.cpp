@@ -3039,6 +3039,21 @@ namespace ams::kern {
         R_SUCCEED();
     }
 
+    KMemoryAttribute KPageTableBase::GetDeviceMapLockedAttributeMask(KProcessAddress address, size_t size) const {
+        #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+        /* Switch 2 (kernel 27): vi2 device-maps the display IO aperture its NPDM declares. Io ranges */
+        /* from capabilities are IoRegister blocks with the Locked attribute (so the process cannot   */
+        /* unmap them), so device mapping ignores Locked when the whole range is IoRegister memory.   */
+        /* Every other state keeps the Locked check.                                                   */
+        if (R_SUCCEEDED(this->CheckMemoryState(address, size, KMemoryState_All, KMemoryState_IoRegister, KMemoryPermission_None, KMemoryPermission_None, KMemoryAttribute_None, KMemoryAttribute_None))) {
+            return KMemoryAttribute_None;
+        }
+        #else
+        AMS_UNUSED(address, size);
+        #endif
+        return KMemoryAttribute_Locked;
+    }
+
     Result KPageTableBase::LockForMapDeviceAddressSpace(bool *out_is_io, KProcessAddress address, size_t size, KMemoryPermission perm, bool is_aligned, bool check_heap) {
         /* Lightly validate the range before doing anything else. */
         const size_t num_pages = size / PageSize;
@@ -3053,7 +3068,22 @@ namespace ams::kern {
         KMemoryState old_state;
         const KMemoryPermission perm_mask = static_cast<KMemoryPermission>(perm | (m_allowed_exec_device_mapping ? KMemoryPermission_None : KMemoryPermission_UserExecute));
         
-        R_TRY(this->CheckMemoryState(std::addressof(old_state), nullptr, nullptr, std::addressof(num_allocator_blocks), address, size, test_state, test_state, perm_mask, perm, KMemoryAttribute_IpcLocked | KMemoryAttribute_Locked, KMemoryAttribute_None, KMemoryAttribute_DeviceShared));
+        {
+            const Result check = this->CheckMemoryState(std::addressof(old_state), nullptr, nullptr, std::addressof(num_allocator_blocks), address, size, test_state, test_state, perm_mask, perm, KMemoryAttribute_IpcLocked | this->GetDeviceMapLockedAttributeMask(address, size), KMemoryAttribute_None, KMemoryAttribute_DeviceShared);
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            if (R_FAILED(check)) {
+                /* Research aid: the state, permission and attributes the firmware device-maps. */
+                for (auto it = m_memory_block_manager.FindIterator(address); it != m_memory_block_manager.end(); ++it) {
+                    const KMemoryInfo info = it->GetMemoryInfo();
+                    if (info.GetAddress() >= GetInteger(address) + size) { break; }
+                    MESOSPHERE_LOG("  device-map block %016lx+%lx: state %08x perm %02x attr %02x (test state %08x, perm %02x/%02x)\n",
+                                   info.GetAddress(), info.GetSize(), static_cast<u32>(info.GetState()), static_cast<u32>(info.GetPermission()), static_cast<u32>(info.GetAttribute()),
+                                   test_state, static_cast<u32>(perm), static_cast<u32>(perm_mask));
+                }
+            }
+            #endif
+            R_TRY(check);
+        }
 
         /* Create an update allocator. */
         Result allocator_result;
@@ -3067,6 +3097,15 @@ namespace ams::kern {
         *out_is_io = static_cast<ams::svc::MemoryState>(old_state & KMemoryState_Mask) == ams::svc::MemoryState_Io;
 
         R_SUCCEED();
+    }
+
+    bool KPageTableBase::IsDeviceMapIoRegister(KProcessAddress address, size_t size) {
+        if (!this->Contains(address, size)) {
+            return false;
+        }
+
+        KScopedLightLock lk(m_general_lock);
+        return this->GetDeviceMapLockedAttributeMask(address, size) == KMemoryAttribute_None;
     }
 
     Result KPageTableBase::LockForUnmapDeviceAddressSpace(KProcessAddress address, size_t size, bool check_heap) {
@@ -3084,7 +3123,7 @@ namespace ams::kern {
                                                address, size,
                                                test_state, test_state,
                                                KMemoryPermission_None, KMemoryPermission_None,
-                                               KMemoryAttribute_DeviceShared | KMemoryAttribute_Locked, KMemoryAttribute_DeviceShared));
+                                               KMemoryAttribute_DeviceShared | this->GetDeviceMapLockedAttributeMask(address, size), KMemoryAttribute_DeviceShared));
 
         /* Create an update allocator. */
         Result allocator_result;
@@ -3112,7 +3151,7 @@ namespace ams::kern {
                                                address, size,
                                                KMemoryState_FlagCanDeviceMap, KMemoryState_FlagCanDeviceMap,
                                                KMemoryPermission_None, KMemoryPermission_None,
-                                               KMemoryAttribute_DeviceShared | KMemoryAttribute_Locked, KMemoryAttribute_DeviceShared));
+                                               KMemoryAttribute_DeviceShared | this->GetDeviceMapLockedAttributeMask(address, size), KMemoryAttribute_DeviceShared));
 
         /* Create an update allocator. */
         Result allocator_result;
@@ -3139,7 +3178,7 @@ namespace ams::kern {
                                                address, size,
                                                KMemoryState_FlagCanDeviceMap, KMemoryState_FlagCanDeviceMap,
                                                KMemoryPermission_None, KMemoryPermission_None,
-                                               KMemoryAttribute_DeviceShared | KMemoryAttribute_Locked, KMemoryAttribute_DeviceShared));
+                                               KMemoryAttribute_DeviceShared | this->GetDeviceMapLockedAttributeMask(address, size), KMemoryAttribute_DeviceShared));
 
         /* Create an update allocator for the region. */
         Result allocator_result;
@@ -3162,7 +3201,7 @@ namespace ams::kern {
                                                       address, size,
                                                       test_state, test_state,
                                                       perm, perm,
-                                                      KMemoryAttribute_IpcLocked | KMemoryAttribute_Locked, KMemoryAttribute_None));
+                                                      KMemoryAttribute_IpcLocked | this->GetDeviceMapLockedAttributeMask(address, size), KMemoryAttribute_None));
 
         /* We got the range, so open it. */
         out->Open();
@@ -3179,7 +3218,7 @@ namespace ams::kern {
                                                       address, size,
                                                       KMemoryState_FlagCanDeviceMap, KMemoryState_FlagCanDeviceMap,
                                                       KMemoryPermission_None, KMemoryPermission_None,
-                                                      KMemoryAttribute_DeviceShared | KMemoryAttribute_Locked, KMemoryAttribute_DeviceShared));
+                                                      KMemoryAttribute_DeviceShared | this->GetDeviceMapLockedAttributeMask(address, size), KMemoryAttribute_DeviceShared));
 
         /* We got the range, so open it. */
         out->Open();

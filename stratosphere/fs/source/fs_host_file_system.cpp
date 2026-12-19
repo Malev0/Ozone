@@ -91,6 +91,106 @@ namespace ams::fs::emu {
                 }
         };
 
+        /*
+         * Semihosting cannot list directories, so a directory is described by a ".dirlist"
+         * index next to its entries (written by ounce/tools/mkdirlist.py). One entry per
+         * line: "D <name>" for a directory, "F <size> <name>" for a file.
+         */
+        constexpr const char DirListName[] = ".dirlist";
+        constexpr size_t DirListSizeMax = 0x2000;
+
+        class HostDirectory final : public fs::fsa::IDirectory, public fs::impl::Newable {
+            private:
+                char m_list[DirListSizeMax];
+                size_t m_list_size;
+                size_t m_cursor;
+                fs::OpenDirectoryMode m_mode;
+            public:
+                explicit HostDirectory(fs::OpenDirectoryMode mode) : m_list_size(0), m_cursor(0), m_mode(mode) { /* ... */ }
+
+                bool Load(s64 handle, s64 size) {
+                    if (size < 0 || static_cast<size_t>(size) > sizeof(m_list)) {
+                        return false;
+                    }
+                    m_list_size = static_cast<size_t>(size);
+                    return size == 0 || semihosting::Read(handle, m_list, size) == 0;
+                }
+            private:
+                /* Parse the next wanted entry at or after *cursor. */
+                bool Next(size_t *cursor, fs::DirectoryEntry *out) const {
+                    while (*cursor < m_list_size) {
+                        const char *line = m_list + *cursor;
+                        size_t len = 0;
+                        while (*cursor + len < m_list_size && line[len] != '\n') {
+                            ++len;
+                        }
+                        *cursor += len + 1;
+                        while (len > 0 && line[len - 1] == '\r') {
+                            --len;
+                        }
+                        if (len < 3 || line[1] != ' ') {
+                            continue;
+                        }
+
+                        const bool is_dir = line[0] == 'D';
+                        if (!is_dir && line[0] != 'F') {
+                            continue;
+                        }
+                        if ((m_mode & (is_dir ? fs::OpenDirectoryMode_Directory : fs::OpenDirectoryMode_File)) == 0) {
+                            continue;
+                        }
+
+                        size_t pos = 2;
+                        s64 size = 0;
+                        if (!is_dir) {
+                            while (pos < len && '0' <= line[pos] && line[pos] <= '9') {
+                                size = size * 10 + (line[pos++] - '0');
+                            }
+                            if (pos >= len || line[pos] != ' ') {
+                                continue;
+                            }
+                            ++pos;
+                        }
+
+                        const size_t name_len = len - pos;
+                        if (name_len == 0 || name_len > fs::EntryNameLengthMax) {
+                            continue;
+                        }
+                        if (out != nullptr) {
+                            std::memset(out, 0, sizeof(*out));
+                            std::memcpy(out->name, line + pos, name_len);
+                            out->type = is_dir ? fs::DirectoryEntryType_Directory : fs::DirectoryEntryType_File;
+                            out->file_size = size;
+                        }
+                        return true;
+                    }
+                    return false;
+                }
+
+                virtual Result DoRead(s64 *out_count, fs::DirectoryEntry *out_entries, s64 max_entries) override {
+                    s64 count = 0;
+                    while (count < max_entries && this->Next(std::addressof(m_cursor), out_entries + count)) {
+                        ++count;
+                    }
+                    *out_count = count;
+                    R_SUCCEED();
+                }
+
+                virtual Result DoGetEntryCount(s64 *out) override {
+                    size_t cursor = 0;
+                    s64 count = 0;
+                    while (this->Next(std::addressof(cursor), nullptr)) {
+                        ++count;
+                    }
+                    *out = count;
+                    R_SUCCEED();
+                }
+            public:
+                virtual sf::cmif::DomainObjectId GetDomainObjectId() const override {
+                    return sf::cmif::InvalidDomainObjectId;
+                }
+        };
+
     }
 
     HostFileSystem::HostFileSystem(const char *root) {
@@ -143,7 +243,18 @@ namespace ams::fs::emu {
         char host_path[fs::EntryNameLengthMax + 1];
         R_UNLESS(this->MakeHostPath(host_path, sizeof(host_path), path), fs::ResultTooLongPath());
 
-        /* Semihosting can only tell us whether a file opens. */
+        /* Semihosting can only tell us whether a file opens: a directory has a .dirlist. */
+        char list_path[fs::EntryNameLengthMax + 1];
+        const int list_len = util::TSNPrintf(list_path, sizeof(list_path), "%s/%s", host_path, DirListName);
+        if (list_len >= 0 && static_cast<size_t>(list_len) < sizeof(list_path)) {
+            const s64 list = semihosting::Open(list_path, semihosting::OpenMode_ReadBinary);
+            if (list >= 0) {
+                semihosting::Close(list);
+                *out = fs::DirectoryEntryType_Directory;
+                R_SUCCEED();
+            }
+        }
+
         const s64 handle = semihosting::Open(host_path, semihosting::OpenMode_ReadBinary);
         R_UNLESS(handle >= 0, fs::ResultPathNotFound());
         semihosting::Close(handle);
@@ -153,9 +264,23 @@ namespace ams::fs::emu {
     }
 
     Result HostFileSystem::DoOpenDirectory(std::unique_ptr<fs::fsa::IDirectory> *out_dir, const fs::Path &path, fs::OpenDirectoryMode mode) {
-        AMS_UNUSED(out_dir, mode);
-        Log("[fs] OpenDirectory(%s%s) is not supported by the host file system yet\n", m_root, path.GetString());
-        R_THROW(fs::ResultNotImplemented());
+        char host_path[fs::EntryNameLengthMax + 1];
+        R_UNLESS(this->MakeHostPath(host_path, sizeof(host_path), path), fs::ResultTooLongPath());
+        char list_path[fs::EntryNameLengthMax + 1];
+        const int list_len = util::TSNPrintf(list_path, sizeof(list_path), "%s/%s", host_path, DirListName);
+        R_UNLESS(list_len >= 0 && static_cast<size_t>(list_len) < sizeof(list_path), fs::ResultTooLongPath());
+
+        const s64 handle = semihosting::Open(list_path, semihosting::OpenMode_ReadBinary);
+        Log("[fs] OpenDirectory(%s) -> %s\n", host_path, handle >= 0 ? "ok" : "no .dirlist");
+        R_UNLESS(handle >= 0, fs::ResultPathNotFound());
+        ON_SCOPE_EXIT { semihosting::Close(handle); };
+
+        auto dir = std::make_unique<HostDirectory>(mode);
+        R_UNLESS(dir != nullptr, fs::ResultAllocationMemoryFailedInLocalFileSystemA());
+        R_UNLESS(dir->Load(handle, semihosting::GetLength(handle)), fs::ResultUnexpectedInLocalFileSystemE());
+
+        *out_dir = std::move(dir);
+        R_SUCCEED();
     }
 
     Result HostFileSystem::DoCommit() {

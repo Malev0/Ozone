@@ -113,6 +113,18 @@ namespace ams::ldr {
 
     }
 
+    bool IsAslrDisabledBySdCard(ncm::ProgramId program_id) {
+        if (!EnsureSdCardMounted()) {
+            return false;
+        }
+
+        char path[fs::EntryNameLengthMax + 1];
+        util::SNPrintf(path, sizeof(path), "%s:/atmosphere/config/no_aslr/%016" PRIx64, LoaderSdMountName, program_id.value);
+
+        fs::DirectoryEntryType type;
+        return R_SUCCEEDED(fs::GetEntryType(std::addressof(type), path)) && type == fs::DirectoryEntryType_File;
+    }
+
     /* Apply IPS patches. */
     void LocateAndApplyIpsPatchesToModule(const u8 *module_id_data, uintptr_t mapped_nso, size_t mapped_size) {
         if (!EnsureSdCardMounted()) {
