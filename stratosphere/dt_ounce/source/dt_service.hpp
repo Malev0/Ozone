@@ -20,10 +20,11 @@
 /* The Switch 2 "dt" service: read-only device tree access, a TIPC port of libfdt.               */
 /* Command layouts are taken from the firmware's own clients (pcv, Bus) and SwitchBrew:          */
 /* https://www.switchbrew.org/wiki/Switch_2:_DT_services                                         */
-/* Commands 1, 6, 8, 9, 17, 22, 25 and 26 have no known client and are logged when called.           */
+/* Commands 6, 8, 17, 22, 25 and 26 have no known client and are logged when called.           */
 
 #define AMS_DT_I_DEVICE_TREE_INTERFACE_INFO(C, H)                                                                                                                                                              \
     AMS_TIPC_METHOD_INFO(C, H,  0, Result, GetNode,            (tipc::Out<s32> out, const tipc::InBuffer &path),                                                                       (out, path))             \
+    AMS_TIPC_METHOD_INFO(C, H,  1, Result, GetNodeByPhandle,   (tipc::Out<s32> out, u32 phandle),                                                                                      (out, phandle))          \
     AMS_TIPC_METHOD_INFO(C, H,  4, Result, GetParent,          (tipc::Out<s32> out, s32 node),                                                                                         (out, node))             \
     AMS_TIPC_METHOD_INFO(C, H,  5, Result, GetChildByPath,     (tipc::Out<s32> out, const tipc::InBuffer &path, s32 node),                                                             (out, path, node))       \
     AMS_TIPC_METHOD_INFO(C, H,  7, Result, GetChildren,        (tipc::Out<s32> out, const tipc::OutBuffer &buf, s32 count, s32 node),                                                  (out, buf, count, node)) \
@@ -37,7 +38,7 @@
     AMS_TIPC_METHOD_INFO(C, H, 19, Result, GetFirstChild,      (tipc::Out<s32> out, s32 node),                                                                                         (out, node))             \
     AMS_TIPC_METHOD_INFO(C, H, 20, Result, GetNextSibling,     (tipc::Out<s32> out, s32 node),                                                                                         (out, node))             \
     AMS_TIPC_METHOD_INFO(C, H, 21, Result, GetPath,            (const tipc::OutBuffer &buf, s32 node),                                                                                 (buf, node))             \
-    AMS_TIPC_METHOD_INFO(C, H, 24, Result, FindCompatibleNode, (tipc::Out<s32> out_node, tipc::Out<s32> out_status, const tipc::InBuffer &compatible, s32 start),                      (out_node, out_status, compatible, start))
+    AMS_TIPC_METHOD_INFO(C, H, 24, Result, FindCompatibleNode, (tipc::Out<s32> out_node, tipc::Out<s32> out_index, const tipc::InBuffer &compatible, s32 start),                       (out_node, out_index, compatible, start))
 
 AMS_TIPC_DEFINE_INTERFACE(ams::dt::impl, IDeviceTreeInterface, AMS_DT_I_DEVICE_TREE_INTERFACE_INFO)
 
@@ -48,6 +49,7 @@ namespace ams::dt {
     class DeviceTreeService {
         public:
             Result GetNode(tipc::Out<s32> out, const tipc::InBuffer &path);
+            Result GetNodeByPhandle(tipc::Out<s32> out, u32 phandle);
             Result GetParent(tipc::Out<s32> out, s32 node);
             Result GetChildByPath(tipc::Out<s32> out, const tipc::InBuffer &path, s32 node);
             Result GetChildren(tipc::Out<s32> out, const tipc::OutBuffer &buf, s32 count, s32 node);
@@ -61,7 +63,7 @@ namespace ams::dt {
             Result GetFirstChild(tipc::Out<s32> out, s32 node);
             Result GetNextSibling(tipc::Out<s32> out, s32 node);
             Result GetPath(const tipc::OutBuffer &buf, s32 node);
-            Result FindCompatibleNode(tipc::Out<s32> out_node, tipc::Out<s32> out_status, const tipc::InBuffer &compatible, s32 start);
+            Result FindCompatibleNode(tipc::Out<s32> out_node, tipc::Out<s32> out_index, const tipc::InBuffer &compatible, s32 start);
 
             /* Commands without a known layout: log the raw request so its clients show it. */
             Result ProcessDefaultServiceCommand(const tipc::MessageBuffer &message_buffer);

@@ -133,11 +133,13 @@ namespace ams {
                     }
 
                     virtual Result OpenBisPartitionFile(std::unique_ptr<fs::fsa::IFile> *out, fs::BisPartitionId id) override {
-                        /* Raw partitions are image files in the dtb directory of QEMU's working dir.  */
-                        /* Only the device tree blob is served so far.                                 */
+                        /* Raw partitions are image files in the dtb directory of QEMU's working dir,  */
+                        /* copied from the console's NAND dump. They are console-specific: keep them    */
+                        /* local. CalibrationBinary (PRODINFO) is read by settings for set:cal.         */
                         const char *name = nullptr;
                         switch (id) {
-                            case fs::BisPartitionId::DeviceTreeBlob: name = "/DeviceTreeBlob.bin"; break;
+                            case fs::BisPartitionId::DeviceTreeBlob:    name = "/DeviceTreeBlob.bin"; break;
+                            case fs::BisPartitionId::CalibrationBinary: name = "/CalibrationBinary.bin"; break;
                             default:
                                 Log("[fs] OpenBisStorage(%u): raw partition not available\n", static_cast<u32>(id));
                                 R_THROW(fs::ResultPartitionNotFound());

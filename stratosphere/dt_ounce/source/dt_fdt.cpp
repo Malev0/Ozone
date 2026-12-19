@@ -266,6 +266,22 @@ namespace ams::dt {
         return nullptr;
     }
 
+    s32 DeviceTree::FindPhandle(u32 phandle) const {
+        if (phandle == 0 || phandle == 0xFFFFFFFF) {
+            return fdt::ErrNotFound;
+        }
+        for (s32 node = 0; node >= 0; node = this->NextNode(node, nullptr)) {
+            for (const char *name : { "phandle", "linux,phandle" }) {
+                s32 len = 0;
+                const u8 *p = static_cast<const u8 *>(this->GetProperty(node, name, std::addressof(len)));
+                if (p != nullptr && len == 4 && ((static_cast<u32>(p[0]) << 24) | (static_cast<u32>(p[1]) << 16) | (static_cast<u32>(p[2]) << 8) | p[3]) == phandle) {
+                    return node;
+                }
+            }
+        }
+        return fdt::ErrNotFound;
+    }
+
     s32 DeviceTree::FindCompatible(s32 start, const char *compatible) const {
         /* As fdt_node_offset_by_compatible: nodes after start (or from the root when start is -1). */
         const size_t want = std::strlen(compatible);

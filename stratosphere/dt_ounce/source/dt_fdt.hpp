@@ -53,6 +53,7 @@ namespace ams::dt {
             s32 GetSubnode(s32 parent, const char *name, size_t name_len) const;
             s32 GetNodeByPath(s32 start, const char *path) const;
             s32 FindCompatible(s32 start, const char *compatible) const;
+            s32 FindPhandle(u32 phandle) const;
 
             /* Returns the node's name (with unit address); nullptr if node is not a node. */
             const char *GetName(s32 node) const;

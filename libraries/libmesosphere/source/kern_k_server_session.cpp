@@ -496,6 +496,24 @@ namespace ams::kern {
             R_SUCCEED();
         }
 
+        /* Research aid (debug builds): log requests from, and replies to, chosen client processes. */
+        ALWAYS_INLINE void TraceIpc(const char *dir, const KProcess &client, const KProcess &server, const u32 *msg) {
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            /* Client process, and server process or nullptr for any. */
+            constexpr const char *TracedPairs[][2] = { { "usb.gen2", "Bus" } };
+            for (const auto &pair : TracedPairs) {
+                if (util::Strncmp(client.GetName(), pair[0], 12) == 0 && (pair[1] == nullptr || util::Strncmp(server.GetName(), pair[1], 12) == 0)) {
+                    MESOSPHERE_RELEASE_LOG("[ipc] %s %s %s: %08x %08x | %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                                           client.GetName(), dir, server.GetName(), msg[0], msg[1], msg[2], msg[3], msg[4], msg[5],
+                                           msg[6], msg[7], msg[8], msg[9], msg[10], msg[11], msg[12], msg[13]);
+                    break;
+                }
+            }
+            #else
+            MESOSPHERE_UNUSED(dir, client, server, msg);
+            #endif
+        }
+
         ALWAYS_INLINE Result ReceiveMessage(bool &recv_list_broken, uintptr_t dst_message_buffer, size_t dst_buffer_size, KPhysicalAddress dst_message_paddr, KThread &src_thread, uintptr_t src_message_buffer, size_t src_buffer_size, KServerSession *session, KSessionRequest *request) {
             /* Prepare variables for receive. */
             const KThread &dst_thread = GetCurrentThread();
@@ -540,6 +558,8 @@ namespace ams::kern {
                 src_message_buffer = GetInteger(src_thread.GetThreadLocalRegionAddress());
                 src_user           = false;
             }
+
+            TraceIpc("->", src_process, dst_process, src_msg_ptr);
 
             /* Parse the headers. */
             const ipc::MessageBuffer dst_msg(dst_msg_ptr, dst_buffer_size);
@@ -808,6 +828,8 @@ namespace ams::kern {
                 src_message_buffer = GetInteger(src_thread.GetThreadLocalRegionAddress());
                 src_user           = false;
             }
+
+            TraceIpc("<-", dst_process, src_process, src_msg_ptr);
 
             /* Parse the headers. */
             const ipc::MessageBuffer dst_msg(dst_msg_ptr, dst_buffer_size);

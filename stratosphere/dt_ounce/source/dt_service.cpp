@@ -96,6 +96,17 @@ namespace ams::dt {
         SetCall("GetNode", 0, str);
 
         const s32 node = g_tree->GetNodeByPath(0, str);
+        Log("[dt] GetNode(\"%s\") -> %d\n", str, node);
+        R_UNLESS(node != fdt::ErrNotFound, MakeNodeNotFoundResult());
+        R_UNLESS(node >= 0, MakeFdtResult(node));
+        *out = node;
+        R_SUCCEED();
+    }
+
+    Result DeviceTreeService::GetNodeByPhandle(tipc::Out<s32> out, u32 phandle) {
+        /* Command 1. usb.gen2 resolves the USB-C port's controller ("pd-controller", phandle 5). */
+        SetCall("GetNodeByPhandle", static_cast<s32>(phandle));
+        const s32 node = g_tree->FindPhandle(phandle);
         R_UNLESS(node != fdt::ErrNotFound, MakeNodeNotFoundResult());
         R_UNLESS(node >= 0, MakeFdtResult(node));
         *out = node;
@@ -307,16 +318,36 @@ namespace ams::dt {
         R_SUCCEED();
     }
 
-    Result DeviceTreeService::FindCompatibleNode(tipc::Out<s32> out_node, tipc::Out<s32> out_status, const tipc::InBuffer &compatible, s32 start) {
-        /* A miss is not an error: pcv and Bus loop until the status word goes negative. */
-        char str[0x100];
-        R_UNLESS(CopyString(str, sizeof(str), compatible), MakeFdtResult(fdt::ErrBadValue));
+    Result DeviceTreeService::FindCompatibleNode(tipc::Out<s32> out_node, tipc::Out<s32> out_index, const tipc::InBuffer &compatible, s32 start) {
+        /* The buffer is a list of NUL-terminated compatible strings (Bus passes                        */
+        /* "nvidia,tegra239-gpio\0nvidia,tegra239-gpio-aon\0"). The result is the first node after     */
+        /* start that matches any of them, and the index of the string it matched: Bus uses the index   */
+        /* to pick the controller type. A miss is not an error: callers loop until the index goes       */
+        /* negative.                                                                                    */
+        const char *list = reinterpret_cast<const char *>(compatible.GetPointer());
+        const size_t list_size = compatible.GetSize();
 
-        SetCall("FindCompatibleNode", start, str);
+        s32 best_node = fdt::ErrNotFound, best_index = fdt::ErrNotFound;
+        s32 index = 0;
+        for (size_t pos = 0; pos < list_size && list[pos] != '\0'; ++index) {
+            char str[0x100];
+            const size_t len = strnlen(list + pos, list_size - pos);
+            R_UNLESS(len < sizeof(str), MakeFdtResult(fdt::ErrBadValue));
+            std::memcpy(str, list + pos, len);
+            str[len] = '\0';
+            pos += len + 1;
 
-        const s32 node = g_tree->FindCompatible(start, str);
-        *out_node   = node;
-        *out_status = node >= 0 ? 0 : node;
+            SetCall("FindCompatibleNode", start, str);
+            const s32 node = g_tree->FindCompatible(start, str);
+            if (node >= 0 && (best_node < 0 || node < best_node)) {
+                best_node  = node;
+                best_index = index;
+            }
+        }
+
+        *out_node  = best_node;
+        *out_index = best_index;
+        Log("[dt] FindCompatibleNode(\"%s\"%s, from 0x%x) -> %d, index %d\n", list, index > 1 ? " + more" : "", start, best_node, best_index);
         R_SUCCEED();
     }
 
