@@ -14,21 +14,153 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <stratosphere.hpp>
+#include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
+#include "fs_host_file_system.hpp"
+#include "fs_semihosting.hpp"
+
+/* FS for the Switch 2 research emulator, stage A.                                               */
+/*                                                                                               */
+/* The service layer is libstratosphere's fssrv (Atmosphère's FS reimplementation, structured   */
+/* after Nintendo's FS): fsp-srv, fsp-pr and fsp-ldr with Nintendo's session counts. Content     */
+/* comes from the host through semihosting instead of from NCAs on NAND partitions.             */
 
 namespace ams {
+
+    namespace fs::emu {
+
+        namespace {
+
+            constexpr size_t HeapSize = 8_MB;
+            alignas(os::MemoryPageSize) constinit u8 g_heap_memory[HeapSize];
+            constinit lmem::HeapHandle g_heap_handle = nullptr;
+
+        }
+
+        void InitializeHeap() {
+            g_heap_handle = lmem::CreateExpHeap(g_heap_memory, sizeof(g_heap_memory), lmem::CreateOption_ThreadSafe);
+        }
+
+        void *Allocate(size_t size) {
+            return lmem::AllocateFromExpHeap(g_heap_handle, size);
+        }
+
+        void Deallocate(void *p, size_t size) {
+            AMS_UNUSED(size);
+            lmem::FreeToExpHeap(g_heap_handle, p);
+        }
+
+        namespace {
+
+            /* Host-side configuration: ounce-hostfs.cfg in QEMU's working directory. */
+            /*   line 1: system content root, holding <program id>/exefs/...        */
+            /*   line 2: SD card root                                               */
+            constexpr const char ConfigPath[] = "ounce-hostfs.cfg";
+
+            constinit char g_system_root[fs::EntryNameLengthMax + 1] = {};
+            constinit char g_sd_card_root[fs::EntryNameLengthMax + 1] = {};
+
+            void ReadLine(char *dst, size_t dst_size, const char *&src, const char *end) {
+                size_t len = 0;
+                while (src < end && *src != '\n' && *src != '\r') {
+                    if (len + 1 < dst_size) {
+                        dst[len++] = *src;
+                    }
+                    ++src;
+                }
+                dst[len] = 0;
+                while (src < end && (*src == '\n' || *src == '\r')) {
+                    ++src;
+                }
+            }
+
+            void LoadConfig() {
+                const s64 handle = semihosting::Open(ConfigPath, semihosting::OpenMode_ReadBinary);
+                AMS_ABORT_UNLESS(handle >= 0);
+                ON_SCOPE_EXIT { semihosting::Close(handle); };
+
+                char buf[0x400] = {};
+                const s64 size = std::min<s64>(semihosting::GetLength(handle), sizeof(buf) - 1);
+                AMS_ABORT_UNLESS(size > 0);
+                AMS_ABORT_UNLESS(semihosting::Read(handle, buf, size) == 0);
+
+                const char *cur = buf;
+                ReadLine(g_system_root, sizeof(g_system_root), cur, buf + size);
+                ReadLine(g_sd_card_root, sizeof(g_sd_card_root), cur, buf + size);
+
+                Log("[fs] host system content: %s\n", g_system_root);
+                Log("[fs] host SD card: %s\n", g_sd_card_root);
+            }
+
+            class HostContentSource final : public fssrv::emu::IContentSource {
+                public:
+                    virtual Result OpenCodeFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, ncm::ProgramId program_id, ncm::StorageId storage_id) override {
+                        char root[fs::EntryNameLengthMax + 1];
+                        util::TSNPrintf(root, sizeof(root), "%s/%016lx/exefs", g_system_root, program_id.value);
+                        Log("[fs] OpenCodeFileSystem(%016lx, storage %u) -> %s\n", program_id.value, static_cast<u32>(storage_id), root);
+
+                        /* Check that the program exists before handing out a file system for it. */
+                        {
+                            char npdm[fs::EntryNameLengthMax + 1];
+                            util::TSNPrintf(npdm, sizeof(npdm), "%s/main.npdm", root);
+                            const s64 handle = semihosting::Open(npdm, semihosting::OpenMode_ReadBinary);
+                            R_UNLESS(handle >= 0, fs::ResultTargetNotFound());
+                            semihosting::Close(handle);
+                        }
+
+                        auto fs = fssystem::AllocateShared<HostFileSystem>(root);
+                        R_UNLESS(fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+                        *out = std::move(fs);
+                        R_SUCCEED();
+                    }
+
+                    virtual Result OpenSdCardFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out) override {
+                        R_UNLESS(g_sd_card_root[0] != 0, fs::ResultSdCardAccessFailed());
+                        auto fs = fssystem::AllocateShared<HostFileSystem>(g_sd_card_root);
+                        R_UNLESS(fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+                        *out = std::move(fs);
+                        R_SUCCEED();
+                    }
+            };
+
+            constinit util::TypedStorage<HostContentSource> g_content_source = {};
+
+            /* Program registry (fsp-pr). */
+            constinit util::TypedStorage<fssrv::ProgramRegistryServiceImpl> g_program_registry_service = {};
+
+        }
+
+        void FsMain() {
+            Log("[fs] research emulator FS (stage A: host content) starting\n");
+
+            /* Allocators. */
+            fs::SetAllocator(Allocate, Deallocate);
+            fssystem::InitializeAllocator(Allocate, Deallocate);
+            fssystem::InitializeAllocatorForSystem(Allocate, Deallocate);
+            fs::SetEnabledAutoAbort(false);
+
+            /* Content. */
+            LoadConfig();
+            util::ConstructAt(g_content_source);
+            fssrv::emu::SetContentSource(util::GetPointer(g_content_source));
+
+            /* Program registry. */
+            util::ConstructAt(g_program_registry_service, fssrv::ProgramRegistryServiceImpl::Configuration{});
+            fssrv::ProgramRegistryImpl::Initialize(util::GetPointer(g_program_registry_service));
+
+            /* fsp-srv, fsp-pr, fsp-ldr. */
+            fssrv::InitializeFileSystemProxyServer(1);
+            Log("[fs] fsp-srv, fsp-pr and fsp-ldr registered\n");
+
+            fssrv::LoopFileSystemProxyServer();
+        }
+
+    }
 
     namespace init {
 
         void InitializeSystemModule() {
-            /* TODO? */
-
-            /* Initialize services we need. */
+            fs::emu::InitializeHeap();
             R_ABORT_UNLESS(sm::Initialize());
-
-            /* TODO? */
-
-            /* Verify that we can sanely execute. */
-            ams::CheckApiVersion();
         }
 
         void FinalizeSystemModule() { /* ... */ }
@@ -43,8 +175,40 @@ namespace ams {
     }
 
     void Main() {
-        /* Initialize fssystem library for FS. */
-        fssystem::InitializeForFileSystemProxy();
+        fs::emu::FsMain();
+        AMS_ABORT("FS server loop exited");
     }
 
+}
+
+void *operator new(size_t size) {
+    return ams::fs::emu::Allocate(size);
+}
+
+void *operator new(size_t size, const std::nothrow_t &) {
+    return ams::fs::emu::Allocate(size);
+}
+
+void operator delete(void *p) {
+    return ams::fs::emu::Deallocate(p, 0);
+}
+
+void operator delete(void *p, size_t size) {
+    return ams::fs::emu::Deallocate(p, size);
+}
+
+void *operator new[](size_t size) {
+    return ams::fs::emu::Allocate(size);
+}
+
+void *operator new[](size_t size, const std::nothrow_t &) {
+    return ams::fs::emu::Allocate(size);
+}
+
+void operator delete[](void *p) {
+    return ams::fs::emu::Deallocate(p, 0);
+}
+
+void operator delete[](void *p, size_t size) {
+    return ams::fs::emu::Deallocate(p, size);
 }

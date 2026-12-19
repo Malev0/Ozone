@@ -63,4 +63,6 @@ namespace ams::fssrv {
 
     void InitializeFileSystemProxyServer(int threads);
 
+    void LoopFileSystemProxyServer();
+
 }

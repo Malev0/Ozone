@@ -1,0 +1,42 @@
+/*
+ * Copyright (c) Atmosphère-NX
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms and conditions of the GNU General Public License,
+ * version 2, as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+#pragma once
+#include <vapours.hpp>
+#include <stratosphere/fs/fsa/fs_ifilesystem.hpp>
+#include <stratosphere/ncm/ncm_ids.hpp>
+#include <stratosphere/ncm/ncm_storage_id.hpp>
+
+namespace ams::fssrv::emu {
+
+    /* Where the file system proxy gets content from when running under the research emulator.    */
+    /* Nintendo's FS resolves a program to an NCA on a BIS partition and mounts its sections; this */
+    /* interface stands in for that content layer, so the service layer above it stays the same    */
+    /* as the content source changes (host files now, NAND images and NCAs later).                 */
+    class IContentSource {
+        public:
+            virtual ~IContentSource() { /* ... */ }
+
+            /* The code (ExeFS) file system of a program. */
+            virtual Result OpenCodeFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, ncm::ProgramId program_id, ncm::StorageId storage_id) = 0;
+
+            /* The SD card's file system. */
+            virtual Result OpenSdCardFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out) = 0;
+    };
+
+    void SetContentSource(IContentSource *source);
+    IContentSource *GetContentSource();
+
+}

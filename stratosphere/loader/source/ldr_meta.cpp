@@ -151,6 +151,19 @@ namespace ams::ldr {
                 R_SUCCEED();
             }
 
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            /* Research emulator: Switch 2's ACID public keys live in its loader, which has not been dumped, */
+            /* so ACID signatures cannot be checked. Load as unverified, and say so.                       */
+            AMS_UNUSED(platform, unk_unused);
+            {
+                char buf[0x80];
+                const int len = util::TSNPrintf(buf, sizeof(buf), "[ldr] %016lx: Switch 2 ACID key unknown, signature not verified\n", meta->aci->program_id.value);
+                static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+            }
+            meta->check_verification_data = false;
+            R_SUCCEED();
+            #endif
+
             /* Get the signature key generation. */
             const auto signature_key_generation = meta->npdm->signature_key_generation;
             R_UNLESS(fssystem::IsValidSignatureKeyGeneration(platform, signature_key_generation), ldr::ResultInvalidMeta());

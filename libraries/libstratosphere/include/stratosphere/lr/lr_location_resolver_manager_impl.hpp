@@ -21,6 +21,9 @@
 
 namespace ams::lr {
 
+    /* Research emulator: resolve programs without a content meta database (see EmulatorLocationResolverImpl). */
+    void SetEmulatorProgramPathFallback(bool enabled);
+
     class LocationResolverManagerImpl {
         private:
             static constexpr size_t ResolverCountMax = 5;

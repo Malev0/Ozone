@@ -144,6 +144,12 @@ namespace ams::pm::impl {
                 /* If we fail after now, unpin. */
                 ON_RESULT_FAILURE { R_DISCARD(ldr::pm::UnpinProgram(pin_id)); };
 
+                /* Determine boost size for mitm. */
+                u64 mitm_boost_size = 0;
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                /* There is no ams.mitm on Ounce (as on unmodified firmware), so there is nothing to boost for. */
+                AMS_UNUSED(override_status);
+                #else
                 /* Ensure we can talk to mitm services. */
                 {
                     AMS_FUNCTION_LOCAL_STATIC_CONSTINIT(bool, s_initialized_mitm, false);
@@ -153,9 +159,8 @@ namespace ams::pm::impl {
                     }
                 }
 
-                /* Determine boost size for mitm. */
-                u64 mitm_boost_size = 0;
                 R_TRY(mitm::pm::PrepareLaunchProgram(std::addressof(mitm_boost_size), program_info.program_id, override_status, is_application));
+                #endif
 
                 if (mitm_boost_size > 0 || is_application) {
                     R_ABORT_UNLESS(BoostSystemMemoryResourceLimitForMitm(mitm_boost_size));

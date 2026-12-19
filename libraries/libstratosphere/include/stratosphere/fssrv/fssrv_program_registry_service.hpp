@@ -38,7 +38,8 @@ namespace ams::fssrv {
             fssystem::Pimpl<impl::ProgramRegistryManager, 0x40> m_registry_manager;
             fssystem::Pimpl<impl::ProgramIndexMapInfoManager, 0x50> m_index_map_info_manager;
         public:
-            ProgramRegistryServiceImpl(const Configuration &cfg) : m_config(cfg) { /* ... */ }
+            ProgramRegistryServiceImpl(const Configuration &cfg);
+            ~ProgramRegistryServiceImpl();
 
             Result RegisterProgramInfo(u64 process_id, u64 program_id, u8 storage_id, const void *data, s64 data_size, const void *desc, s64 desc_size);
             Result UnregisterProgramInfo(u64 process_id);

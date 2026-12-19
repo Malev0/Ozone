@@ -255,6 +255,20 @@ namespace ams::sf::hipc {
                     R_CATCH_RETHROW(sf::impl::ResultRequestContextChanged) /* A meta message changing the request context has been sent. */
                     R_CATCH_ALL() {
                         /* All other results indicate something went very wrong. */
+                        #if defined(AMS_BUILD_FOR_DEBUGGING)
+                        {
+                            /* Log the failure, so that a closed session can be traced to its request. */
+                            const auto request = hipcParseRequest(message.GetPointer());
+                            const u32 *words = static_cast<const u32 *>(request.data.data_words);
+                            u64 pid = 0;
+                            static_cast<void>(svc::GetProcessId(std::addressof(pid), svc::PseudoHandle::CurrentProcess));
+                            char buf[0x100];
+                            const int len = util::TSNPrintf(buf, sizeof(buf), "[sf] pid %lu closing session after failed request: result 0x%08x, type %u, data %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                                                            pid, R_CURRENT_RESULT.GetValue(), static_cast<u32>(GetCmifCommandType(message)),
+                                                            words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7]);
+                            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+                        }
+                        #endif
                         this->CloseSessionImpl(session);
                         R_SUCCEED();
                     }

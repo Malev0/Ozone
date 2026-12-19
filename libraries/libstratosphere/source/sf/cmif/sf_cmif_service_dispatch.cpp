@@ -97,6 +97,13 @@ namespace ams::sf::cmif {
 
         /* Find a handler. */
         const auto cmd_handler = FindCommandHandler(entries, entry_count, cmd_id, hos_version);
+        #if defined(AMS_BUILD_FOR_DEBUGGING) && defined(ATMOSPHERE_OS_HORIZON)
+        if (cmd_handler == nullptr) {
+            char buf[0x80];
+            const int len = util::TSNPrintf(buf, sizeof(buf), "[sf] unknown command %u on interface 0x%08x (hos version 0x%08x)\n", cmd_id, interface_id_for_debug, static_cast<u32>(hos_version));
+            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+        }
+        #endif
         R_UNLESS(cmd_handler != nullptr, sf::cmif::ResultUnknownCommandId());
 
         /* Invoke handler. */

@@ -265,8 +265,10 @@ namespace ams::ldr {
                 const auto &hdr = ctx.headers[i];
 
                 /* All NSOs must not be --X. */
-                /* This is "probably" not checked on Ounce? */
+                /* Not on Ounce: every Switch 2 system NSO in firmware 23.0.1 sets PreventCodeReads (flags 0x7f). */
+                #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
                 R_UNLESS_LOG((hdr.flags & NsoHeader::Flag_PreventCodeReads) == 0, ldr::ResultInvalidNso(), "[ldr] NSO[%d] --x not allowed!\n", i);
+                #endif
 
                 /* Zstd compression only allowed on main, and only when both rtld+sdk are present. */
                 if (i != ctx.main_nso_idx || ctx.rtld_idx < 0 || ctx.sdk_nso_idx < 0) {

@@ -19,6 +19,11 @@
 
 namespace ams::fssrv {
 
+    /* Out of line so the Pimpl members are constructed where their types are complete. */
+    ProgramRegistryServiceImpl::ProgramRegistryServiceImpl(const Configuration &cfg) : m_config(cfg) { /* ... */ }
+
+    ProgramRegistryServiceImpl::~ProgramRegistryServiceImpl() { /* ... */ }
+
     Result ProgramRegistryServiceImpl::RegisterProgramInfo(u64 process_id, u64 program_id, u8 storage_id, const void *data, s64 data_size, const void *desc, s64 desc_size) {
         R_RETURN(m_registry_manager->RegisterProgram(process_id, program_id, storage_id, data, data_size, desc, desc_size));
     }

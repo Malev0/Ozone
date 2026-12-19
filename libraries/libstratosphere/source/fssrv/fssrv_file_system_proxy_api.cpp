@@ -122,4 +122,10 @@ namespace ams::fssrv {
         g_server_manager->ResumeProcessing();
     }
 
+    void LoopFileSystemProxyServer() {
+        /* TODO FS-REIMPL: Nintendo runs this on several worker threads with deferral handling. */
+        AMS_ASSERT(g_server_manager != nullptr);
+        g_server_manager->LoopProcess();
+    }
+
 }

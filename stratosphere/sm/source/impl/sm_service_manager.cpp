@@ -629,6 +629,16 @@ namespace ams::sm::impl {
         MitmInfo *mitm_info = service_info != nullptr ? GetMitmInfo(service_info) : nullptr;
 
         /* Check to see if we need to defer until later. */
+        #if defined(AMS_BUILD_FOR_DEBUGGING)
+        if (service_info == nullptr || ShouldDeferForInit(service)) {
+            /* Log waits, so that a stalled boot shows which service it is waiting for. */
+            char name[sizeof(service.name) + 1] = {};
+            std::memcpy(name, service.name, sizeof(service.name));
+            char buf[0x60];
+            const int len = util::TSNPrintf(buf, sizeof(buf), "[sm] pid %lu waits for \"%s\"%s\n", process_id.value, name, service_info == nullptr ? "" : " (deferred for init)");
+            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+        }
+        #endif
         R_UNLESS(service_info != nullptr,                           tipc::ResultRequestDeferred());
         R_UNLESS(!ShouldDeferForInit(service),                      tipc::ResultRequestDeferred());
         R_UNLESS(!HasFutureMitmDeclaration(service),                tipc::ResultRequestDeferred());

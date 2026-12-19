@@ -17,10 +17,21 @@
 #include <stratosphere/lr/lr_location_resolver_manager_impl.hpp>
 #include "lr_content_location_resolver_impl.hpp"
 #include "lr_redirect_only_location_resolver_impl.hpp"
+#include "lr_emulator_location_resolver_impl.hpp"
 #include "lr_add_on_content_location_resolver_impl.hpp"
 #include "lr_registered_location_resolver_impl.hpp"
 
 namespace ams::lr {
+
+    namespace {
+
+        constinit bool g_emulator_program_path_fallback = false;
+
+    }
+
+    void SetEmulatorProgramPathFallback(bool enabled) {
+        g_emulator_program_path_fallback = enabled;
+    }
 
     namespace {
 
@@ -47,6 +58,8 @@ namespace ams::lr {
         if (!resolver) {
             if (storage_id == ncm::StorageId::Host) {
                 AMS_ABORT_UNLESS(m_location_resolvers.Insert(storage_id, RedirectOnlyLocationResolverFactory::CreateSharedEmplaced<ILocationResolver, RedirectOnlyLocationResolverImpl>()));
+            } else if (g_emulator_program_path_fallback) {
+                AMS_ABORT_UNLESS(m_location_resolvers.Insert(storage_id, RedirectOnlyLocationResolverFactory::CreateSharedEmplaced<ILocationResolver, EmulatorLocationResolverImpl>()));
             } else {
                 /* Get enabled. */
                 auto *enabled = m_location_resolvers_enabled.Find(storage_id);

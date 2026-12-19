@@ -19,6 +19,19 @@
 #include <stratosphere/sf.hpp>
 #include <stratosphere/spl/spl_types.hpp>
 
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+
+/* Switch 2's spl: general interface (SwitchBrew "[S2]" table, matching libnx-ounce):             */
+/*   0 GenerateRandomBytes, 1 GetConfig, 2 unknown, 3 IsDevelopment, 4 unknown, 5 GetConfigWithBuffer. */
+/* SetConfig, ModularExponentiate and the boot reason commands are no longer on spl: (where they went  */
+/* on Switch 2 is unknown), so they are not exposed here. TODO: 2, 4 and 5.                          */
+#define AMS_SPL_I_GENERAL_INTERFACE_INTERFACE_INFO(C, H)                                                                     \
+    AMS_SF_METHOD_INFO(C, H,  0, Result, GenerateRandomBytes, (const sf::OutPointerBuffer &out),  (out))                    \
+    AMS_SF_METHOD_INFO(C, H,  1, Result, GetConfig,           (sf::Out<u64> out, u32 which),      (out, which))             \
+    AMS_SF_METHOD_INFO(C, H,  3, Result, IsDevelopment,       (sf::Out<bool> is_dev),             (is_dev))
+
+#else
+
 #define AMS_SPL_I_GENERAL_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                                     \
     AMS_SF_METHOD_INFO(C, H,  0, Result, GetConfig,           (sf::Out<u64> out, u32 which),                                                                                                      (out, which))                              \
     AMS_SF_METHOD_INFO(C, H,  1, Result, ModularExponentiate, (const sf::OutPointerBuffer &out, const sf::InPointerBuffer &base, const sf::InPointerBuffer &exp, const sf::InPointerBuffer &mod), (out, base, exp, mod))                     \
@@ -27,5 +40,7 @@
     AMS_SF_METHOD_INFO(C, H, 11, Result, IsDevelopment,       (sf::Out<bool> is_dev),                                                                                                             (is_dev))                                  \
     AMS_SF_METHOD_INFO(C, H, 24, Result, SetBootReason,       (spl::BootReasonValue boot_reason),                                                                                                 (boot_reason),         hos::Version_3_0_0) \
     AMS_SF_METHOD_INFO(C, H, 25, Result, GetBootReason,       (sf::Out<spl::BootReasonValue> out),                                                                                                (out),                 hos::Version_3_0_0)
+
+#endif
 
 AMS_SF_DEFINE_INTERFACE(ams::spl::impl, IGeneralInterface, AMS_SPL_I_GENERAL_INTERFACE_INTERFACE_INFO, 0x127DDBD0)

@@ -183,6 +183,12 @@ namespace ams {
             R_ABORT_UNLESS(g_ncm_server_manager.StartThreads());
 
             /* Initialize lr's server and start threads. */
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            /* Research emulator: there is no content meta database for the dumped firmware yet, so    */
+            /* programs resolve by id (FS's content source opens them by id on 20.0.0+). TODO: remove. */
+            lr::SetEmulatorProgramPathFallback(true);
+            #endif
+
             R_ABORT_UNLESS(g_lr_server_manager.Initialize());
             R_ABORT_UNLESS(g_lr_server_manager.StartThreads());
 

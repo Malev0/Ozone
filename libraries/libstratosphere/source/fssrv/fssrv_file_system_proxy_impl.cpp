@@ -17,6 +17,7 @@
 #include <stratosphere/fssrv/fssrv_interface_adapters.hpp>
 #include "impl/fssrv_allocator_for_service_framework.hpp"
 #include "impl/fssrv_program_info.hpp"
+#include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
 
 namespace ams::fssrv {
 
@@ -29,11 +30,35 @@ namespace ams::fssrv {
         /* ... */
     }
 
+    namespace {
+
+        /* TODO FS-REIMPL: each caller is a command not reimplemented yet. Log it, and fail the request */
+        /* the way an unsupported operation fails, instead of aborting FS.                             */
+        Result NotImplementedForEmulator(const char *name) {
+            char buf[0x80];
+            const int len = util::TSNPrintf(buf, sizeof(buf), "[fs] %s is not implemented\n", name);
+            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+            R_THROW(fs::ResultNotImplemented());
+        }
+
+    }
+
+    namespace {
+
+        Result WrapFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> &out, std::shared_ptr<fs::fsa::IFileSystem> &&fs) {
+            auto sf_fs = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IFileSystem, impl::FileSystemInterfaceAdapter>(std::move(fs), fs::PathFlags{}, false);
+            R_UNLESS(sf_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+            *out = std::move(sf_fs);
+            R_SUCCEED();
+        }
+
+    }
+
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wunused-parameter"
 
     Result FileSystemProxyImpl::OpenFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 type) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenFileSystem"));
     }
 
     Result FileSystemProxyImpl::FileSystemProxyImpl::SetCurrentProcess(const ams::sf::ClientProcessId &client_pid) {
@@ -46,35 +71,43 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenDataFileSystemByCurrentProcess(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataFileSystemByCurrentProcess"));
     }
 
     Result FileSystemProxyImpl::OpenFileSystemWithPatch(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, ncm::ProgramId program_id, u32 type) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenFileSystemWithPatch"));
     }
 
     Result FileSystemProxyImpl::OpenFileSystemWithIdObsolete(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u64 program_id, u32 type) {
-        AMS_ABORT("TODO");
+        R_RETURN(this->OpenFileSystemWithId(out, path, fs::ContentAttributes_None, program_id, type));
     }
 
     Result FileSystemProxyImpl::OpenFileSystemWithId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr, u64 program_id, u32 type) {
-        AMS_ABORT("TODO");
+        /* TODO FS-REIMPL: NcaFileSystemService::OpenFileSystem (content paths: NCAs and NSP packages). */
+        /* The emulator's content source cannot open content by path yet, so report it as absent.      */
+        AMS_UNUSED(out, attr);
+        {
+            char buf[0x340];
+            const int len = util::TSNPrintf(buf, sizeof(buf), "[fs] OpenFileSystemWithId(%s, program %016lx, type %u): opening content by path is not implemented\n", path.str, program_id, type);
+            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+        }
+        R_THROW(fs::ResultPathNotFound());
     }
 
     Result FileSystemProxyImpl::OpenDataFileSystemByProgramId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, ncm::ProgramId program_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataFileSystemByProgramId"));
     }
 
     Result FileSystemProxyImpl::OpenBisFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenBisFileSystem"));
     }
 
     Result FileSystemProxyImpl::OpenBisStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, u32 id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenBisStorage"));
     }
 
     Result FileSystemProxyImpl::InvalidateBisCache() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("InvalidateBisCache"));
     }
 
     Result FileSystemProxyImpl::OpenHostFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path) {
@@ -83,67 +116,73 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenSdCardFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out) {
-        AMS_ABORT("TODO");
+        /* TODO FS-REIMPL: access control, SD card detection. */
+        auto *source = emu::GetContentSource();
+        R_UNLESS(source != nullptr, fs::ResultSdCardAccessFailed());
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(source->OpenSdCardFileSystem(std::addressof(fs)));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::FormatSdCardFileSystem() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("FormatSdCardFileSystem"));
     }
 
     Result FileSystemProxyImpl::DeleteSaveDataFileSystem(u64 save_data_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("DeleteSaveDataFileSystem"));
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystem(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("CreateSaveDataFileSystem"));
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystemBySystemSaveDataId(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("CreateSaveDataFileSystemBySystemSaveDataId"));
     }
 
     Result FileSystemProxyImpl::RegisterSaveDataFileSystemAtomicDeletion(const ams::sf::InBuffer &save_data_ids) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("RegisterSaveDataFileSystemAtomicDeletion"));
     }
 
     Result FileSystemProxyImpl::DeleteSaveDataFileSystemBySaveDataSpaceId(u8 indexer_space_id, u64 save_data_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("DeleteSaveDataFileSystemBySaveDataSpaceId"));
     }
 
     Result FileSystemProxyImpl::FormatSdCardDryRun() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("FormatSdCardDryRun"));
     }
 
     Result FileSystemProxyImpl::IsExFatSupported(ams::sf::Out<bool> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("IsExFatSupported"));
     }
 
     Result FileSystemProxyImpl::DeleteSaveDataFileSystemBySaveDataAttribute(u8 space_id, const fs::SaveDataAttribute &attribute) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("DeleteSaveDataFileSystemBySaveDataAttribute"));
     }
 
     Result FileSystemProxyImpl::OpenGameCardStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, u32 handle, u32 partition) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenGameCardStorage"));
     }
 
     Result FileSystemProxyImpl::OpenGameCardFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u32 handle, u32 partition) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenGameCardFileSystem"));
     }
 
     Result FileSystemProxyImpl::ExtendSaveDataFileSystem(u8 space_id, u64 save_data_id, s64 available_size, s64 journal_size) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("ExtendSaveDataFileSystem"));
     }
 
     Result FileSystemProxyImpl::DeleteCacheStorage(u16 index) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("DeleteCacheStorage"));
     }
 
     Result FileSystemProxyImpl::GetCacheStorageSize(ams::sf::Out<s64> out_size, ams::sf::Out<s64> out_journal_size, u16 index) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetCacheStorageSize"));
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystemWithHashSalt(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info, const fs::HashSalt &salt) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("CreateSaveDataFileSystemWithHashSalt"));
     }
 
     Result FileSystemProxyImpl::OpenHostFileSystemWithOption(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 _option) {
@@ -176,11 +215,17 @@ namespace ams::fssrv {
         /* TODO: FileSystemProxyCoreImpl::OpenHostFileSystem */
         /* TODO: use creator interfaces */
         std::shared_ptr<fs::fsa::IFileSystem> fs;
+        #if defined(ATMOSPHERE_OS_HORIZON)
+        /* TODO FS-REIMPL: host file system over the target manager. Not available on Horizon builds yet. */
+        AMS_UNUSED(option);
+        R_THROW(fs::ResultNotImplemented());
+        #else
         {
             fssrv::fscreator::LocalFileSystemCreator local_fs_creator(true);
 
             R_TRY(static_cast<fscreator::ILocalFileSystemCreator &>(local_fs_creator).Create(std::addressof(fs), normalized_path, option.HasPseudoCaseSensitiveFlag()));
         }
+        #endif
 
         /* Determine path flags for the result fs. */
         fs::PathFlags host_path_flags;
@@ -198,269 +243,269 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenSaveDataFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenSaveDataFileSystem"));
     }
 
     Result FileSystemProxyImpl::OpenSaveDataFileSystemBySystemSaveDataId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenSaveDataFileSystemBySystemSaveDataId"));
     }
 
     Result FileSystemProxyImpl::OpenReadOnlySaveDataFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenReadOnlySaveDataFileSystem"));
     }
 
     Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(const ams::sf::OutBuffer &buffer, u8 space_id, u64 save_data_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("ReadSaveDataFileSystemExtraDataBySaveDataSpaceId"));
     }
 
     Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraData(const ams::sf::OutBuffer &buffer, u64 save_data_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("ReadSaveDataFileSystemExtraData"));
     }
 
     Result FileSystemProxyImpl::WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("WriteSaveDataFileSystemExtraData"));
     }
 
     /* ... */
 
     Result FileSystemProxyImpl::OpenImageDirectoryFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u32 id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenImageDirectoryFileSystem"));
     }
 
     /* ... */
 
     Result FileSystemProxyImpl::OpenContentStorageFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u32 id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenContentStorageFileSystem"));
     }
 
     /* ... */
 
     Result FileSystemProxyImpl::OpenDataStorageByCurrentProcess(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataStorageByCurrentProcess"));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByProgramId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, ncm::ProgramId program_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataStorageByProgramId"));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByDataId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, ncm::DataId data_id, u8 storage_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataStorageByDataId"));
     }
 
     Result FileSystemProxyImpl::OpenPatchDataStorageByCurrentProcess(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenPatchDataStorageByCurrentProcess"));
     }
 
     Result FileSystemProxyImpl::OpenDataFileSystemWithProgramIndex(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 index) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataFileSystemWithProgramIndex"));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageWithProgramIndex(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, u8 index) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataStorageWithProgramIndex"));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByPathObsolete(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, const fssrv::sf::FspPath &path, u32 type) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataStorageByPathObsolete"));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByPath(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr, u32 type) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDataStorageByPath"));
     }
 
     Result FileSystemProxyImpl::OpenDeviceOperator(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IDeviceOperator>> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenDeviceOperator"));
     }
 
     Result FileSystemProxyImpl::OpenSdCardDetectionEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenSdCardDetectionEventNotifier"));
     }
 
     Result FileSystemProxyImpl::OpenGameCardDetectionEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenGameCardDetectionEventNotifier"));
     }
 
     Result FileSystemProxyImpl::OpenSystemDataUpdateEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenSystemDataUpdateEventNotifier"));
     }
 
     Result FileSystemProxyImpl::NotifySystemDataUpdateEvent() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("NotifySystemDataUpdateEvent"));
     }
 
     /* ... */
 
     Result FileSystemProxyImpl::SetCurrentPosixTime(s64 posix_time) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("SetCurrentPosixTime"));
     }
 
     /* ... */
 
     Result FileSystemProxyImpl::GetRightsId(ams::sf::Out<fs::RightsId> out, ncm::ProgramId program_id, ncm::StorageId storage_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetRightsId"));
     }
 
     Result FileSystemProxyImpl::RegisterExternalKey(const fs::RightsId &rights_id, const spl::AccessKey &access_key) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("RegisterExternalKey"));
     }
 
     Result FileSystemProxyImpl::UnregisterAllExternalKey() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("UnregisterAllExternalKey"));
     }
 
     Result FileSystemProxyImpl::GetProgramId(ams::sf::Out<ncm::ProgramId> out_program_id, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetProgramId"));
     }
 
     Result FileSystemProxyImpl::GetRightsIdByPath(ams::sf::Out<fs::RightsId> out, const fssrv::sf::FspPath &path) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetRightsIdByPath"));
     }
 
     Result FileSystemProxyImpl::GetRightsIdAndKeyGenerationByPathObsolete(ams::sf::Out<fs::RightsId> out, ams::sf::Out<u8> out_key_generation, const fssrv::sf::FspPath &path) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetRightsIdAndKeyGenerationByPathObsolete"));
     }
 
     Result FileSystemProxyImpl::GetRightsIdAndKeyGenerationByPath(ams::sf::Out<fs::RightsId> out, ams::sf::Out<u8> out_key_generation, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetRightsIdAndKeyGenerationByPath"));
     }
 
     Result FileSystemProxyImpl::SetCurrentPosixTimeWithTimeDifference(s64 posix_time, s32 time_difference) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("SetCurrentPosixTimeWithTimeDifference"));
     }
 
     Result FileSystemProxyImpl::GetFreeSpaceSizeForSaveData(ams::sf::Out<s64> out, u8 space_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetFreeSpaceSizeForSaveData"));
     }
 
     Result FileSystemProxyImpl::VerifySaveDataFileSystemBySaveDataSpaceId() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("VerifySaveDataFileSystemBySaveDataSpaceId"));
     }
 
     Result FileSystemProxyImpl::CorruptSaveDataFileSystemBySaveDataSpaceId() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("CorruptSaveDataFileSystemBySaveDataSpaceId"));
     }
 
     Result FileSystemProxyImpl::QuerySaveDataInternalStorageTotalSize() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("QuerySaveDataInternalStorageTotalSize"));
     }
 
     Result FileSystemProxyImpl::GetSaveDataCommitId() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetSaveDataCommitId"));
     }
 
     Result FileSystemProxyImpl::UnregisterExternalKey(const fs::RightsId &rights_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("UnregisterExternalKey"));
     }
 
     Result FileSystemProxyImpl::SetSdCardEncryptionSeed(const fs::EncryptionSeed &seed) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("SetSdCardEncryptionSeed"));
     }
 
     Result FileSystemProxyImpl::SetSdCardAccessibility(bool accessible) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("SetSdCardAccessibility"));
     }
 
     Result FileSystemProxyImpl::IsSdCardAccessible(ams::sf::Out<bool> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("IsSdCardAccessible"));
     }
 
     Result FileSystemProxyImpl::IsSignedSystemPartitionOnSdCardValid(ams::sf::Out<bool> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("IsSignedSystemPartitionOnSdCardValid"));
     }
 
     Result FileSystemProxyImpl::OpenAccessFailureDetectionEventNotifier() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenAccessFailureDetectionEventNotifier"));
     }
 
     /* ... */
 
     Result FileSystemProxyImpl::GetAndClearErrorInfo(ams::sf::Out<fs::FileSystemProxyErrorInfo> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetAndClearErrorInfo"));
     }
 
     Result FileSystemProxyImpl::RegisterProgramIndexMapInfo(const ams::sf::InBuffer &buffer, s32 count) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("RegisterProgramIndexMapInfo"));
     }
 
     Result FileSystemProxyImpl::SetBisRootForHost(u32 id, const fssrv::sf::FspPath &path) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("SetBisRootForHost"));
     }
 
     Result FileSystemProxyImpl::SetSaveDataSize(s64 size, s64 journal_size) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("SetSaveDataSize"));
     }
 
     Result FileSystemProxyImpl::SetSaveDataRootPath(const fssrv::sf::FspPath &path) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("SetSaveDataRootPath"));
     }
 
     Result FileSystemProxyImpl::DisableAutoSaveDataCreation() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("DisableAutoSaveDataCreation"));
     }
 
     Result FileSystemProxyImpl::SetGlobalAccessLogMode(u32 mode) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("SetGlobalAccessLogMode"));
     }
 
     Result FileSystemProxyImpl::GetGlobalAccessLogMode(ams::sf::Out<u32> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetGlobalAccessLogMode"));
     }
 
     Result FileSystemProxyImpl::OutputAccessLogToSdCard(const ams::sf::InBuffer &buf) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OutputAccessLogToSdCard"));
     }
 
     Result FileSystemProxyImpl::RegisterUpdatePartition() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("RegisterUpdatePartition"));
     }
 
     Result FileSystemProxyImpl::OpenRegisteredUpdatePartition(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenRegisteredUpdatePartition"));
     }
 
     Result FileSystemProxyImpl::GetAndClearMemoryReportInfo(ams::sf::Out<fs::MemoryReportInfo> out) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetAndClearMemoryReportInfo"));
     }
 
     /* ... */
 
     Result FileSystemProxyImpl::GetProgramIndexForAccessLog(ams::sf::Out<u32> out_idx, ams::sf::Out<u32> out_count) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetProgramIndexForAccessLog"));
     }
 
     Result FileSystemProxyImpl::GetFsStackUsage(ams::sf::Out<u32> out, u32 type) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("GetFsStackUsage"));
     }
 
     Result FileSystemProxyImpl::UnsetSaveDataRootPath() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("UnsetSaveDataRootPath"));
     }
 
     Result FileSystemProxyImpl::OutputMultiProgramTagAccessLog() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OutputMultiProgramTagAccessLog"));
     }
 
     Result FileSystemProxyImpl::FlushAccessLogOnSdCard() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("FlushAccessLogOnSdCard"));
     }
 
     Result FileSystemProxyImpl::OutputApplicationInfoAccessLog() {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OutputApplicationInfoAccessLog"));
     }
 
     Result FileSystemProxyImpl::RegisterDebugConfiguration(u32 key, s64 value) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("RegisterDebugConfiguration"));
     }
 
     Result FileSystemProxyImpl::UnregisterDebugConfiguration(u32 key) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("UnregisterDebugConfiguration"));
     }
 
     Result FileSystemProxyImpl::OverrideSaveDataTransferTokenSignVerificationKey(const ams::sf::InBuffer &buf) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OverrideSaveDataTransferTokenSignVerificationKey"));
     }
 
     Result FileSystemProxyImpl::CorruptSaveDataFileSystemByOffset(u8 space_id, u64 save_data_id, s64 offset) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("CorruptSaveDataFileSystemByOffset"));
     }
 
     /* ... */
@@ -468,33 +513,46 @@ namespace ams::fssrv {
     #pragma GCC diagnostic pop
 
     Result FileSystemProxyImpl::OpenCodeFileSystemDeprecated(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out_fs, const fssrv::sf::Path &path, ncm::ProgramId program_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenCodeFileSystemDeprecated"));
         AMS_UNUSED(out_fs, path, program_id);
     }
 
     Result FileSystemProxyImpl::OpenCodeFileSystemDeprecated2(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out_fs, ams::sf::Out<fs::CodeVerificationData> out_verif, const fssrv::sf::Path &path, ncm::ProgramId program_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenCodeFileSystemDeprecated2"));
         AMS_UNUSED(out_fs, out_verif, path, program_id);
     }
 
     Result FileSystemProxyImpl::OpenCodeFileSystemDeprecated3(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out_fs, ams::sf::Out<fs::CodeVerificationData> out_verif, const fssrv::sf::Path &path, fs::ContentAttributes attr, ncm::ProgramId program_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenCodeFileSystemDeprecated3"));
         AMS_UNUSED(out_fs, out_verif, path, attr, program_id);
     }
 
     Result FileSystemProxyImpl::OpenCodeFileSystemDeprecated4(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out_fs, const ams::sf::OutBuffer &out_verif, const fssrv::sf::Path &path, fs::ContentAttributes attr, ncm::ProgramId program_id) {
-        AMS_ABORT("TODO");
+        R_RETURN(NotImplementedForEmulator("OpenCodeFileSystemDeprecated4"));
         AMS_UNUSED(out_fs, out_verif, path, attr, program_id);
     }
 
     Result FileSystemProxyImpl::OpenCodeFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out_fs, const ams::sf::OutBuffer &out_verif, fs::ContentAttributes attr, ncm::ProgramId program_id, ncm::StorageId storage_id) {
-        AMS_ABORT("TODO");
-        AMS_UNUSED(out_fs, out_verif, attr, program_id, storage_id);
+        /* TODO FS-REIMPL: NcaFileSystemService::OpenCodeFileSystem (location resolution, NCA mount, */
+        /* signature verification). The content source stands in for the NCA layer.                 */
+        AMS_UNUSED(attr);
+
+        /* There is no NCA signature to report, so the verification data says "not verified". */
+        std::memset(out_verif.GetPointer(), 0, out_verif.GetSize());
+
+        auto *source = emu::GetContentSource();
+        R_UNLESS(source != nullptr, fs::ResultTargetNotFound());
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(source->OpenCodeFileSystem(std::addressof(fs), program_id, storage_id));
+        R_RETURN(WrapFileSystem(out_fs, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::IsArchivedProgram(ams::sf::Out<bool> out, u64 process_id) {
-        AMS_ABORT("TODO");
-        AMS_UNUSED(out, process_id);
+        /* TODO FS-REIMPL: look up the program info. No program is archived in the emulator's content. */
+        AMS_UNUSED(process_id);
+        *out = false;
+        R_SUCCEED();
     }
 
 }

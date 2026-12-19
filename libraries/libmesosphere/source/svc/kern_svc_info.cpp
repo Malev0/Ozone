@@ -118,6 +118,19 @@ namespace ams::kern::svc {
                 case ams::svc::InfoType_ShadowStackRegionSize:
                     *out = process->GetPageTable().GetShadowStackRegionSize();
                     break;
+                case ams::svc::InfoType_RemoteRegionAddress:
+                case ams::svc::InfoType_RemoteRegionSize:
+                case ams::svc::InfoType_RemoteMemorySize:
+                case ams::svc::InfoType_RemoteMemoryUsageMax:
+                    /* [S2] GPU remote memory. TODO(S2): model the remote region; until then every process */
+                    /* has an empty one (SwitchBrew names these types but not their values).               */
+                    MESOSPHERE_LOG("GetInfo(%u) for %s: remote region not modelled, returning 0\n", static_cast<u32>(info_type), process->GetName());
+                    *out = 0;
+                    break;
+                case ams::svc::InfoType_AllocateAlignment:
+                    /* [S2] SwitchBrew: ProcessPageSize. */
+                    *out = PageSize;
+                    break;
                 MESOSPHERE_UNREACHABLE_DEFAULT_CASE();
             }
 
@@ -150,6 +163,11 @@ namespace ams::kern::svc {
                 case ams::svc::InfoType_AddressSpaceSize:
                 case ams::svc::InfoType_ShadowStackRegionAddress:
                 case ams::svc::InfoType_ShadowStackRegionSize:
+                case ams::svc::InfoType_RemoteRegionAddress:
+                case ams::svc::InfoType_RemoteRegionSize:
+                case ams::svc::InfoType_RemoteMemorySize:
+                case ams::svc::InfoType_RemoteMemoryUsageMax:
+                case ams::svc::InfoType_AllocateAlignment:
                     {
                         /* These info types don't support non-zero subtypes. */
                         R_UNLESS(info_subtype == 0,  svc::ResultInvalidCombination());

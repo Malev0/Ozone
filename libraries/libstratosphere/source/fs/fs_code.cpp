@@ -119,6 +119,12 @@ namespace ams::fs {
         }
 
         Result OpenStratosphereCodeFileSystemImpl(std::unique_ptr<fsa::IFileSystem> *out, ncm::ProgramId program_id) {
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            /* There is no stratosphere.romfs on Ounce: Atmosphere's modules ship as KIPs. */
+            AMS_UNUSED(out, program_id);
+            R_THROW(fs::ResultPathNotFound());
+            #endif
+
             /* Ensure we don't access the SD card too early. */
             R_UNLESS(cfg::IsSdCardInitialized(), fs::ResultSdCardNotPresent());
 

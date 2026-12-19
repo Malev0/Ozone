@@ -200,8 +200,15 @@ namespace ams::ldr {
             static_assert(PoolPartition_SystemNonSecure == (svc::CreateProcessParameterFlag_PoolPartitionSystemNonSecure >> svc::CreateProcessParameterFlag_PoolPartitionShift));
         #endif
 
-        u8 signature[0x100];
-        u8 modulus[0x100];
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        /* Switch 2 ACIDs carry a 0x180-byte (RSA-3072) signature and modulus. */
+        static constexpr size_t SignatureSize = 0x180;
+        #else
+        static constexpr size_t SignatureSize = 0x100;
+        #endif
+
+        u8 signature[SignatureSize];
+        u8 modulus[SignatureSize];
         u32 magic;
         u32 size;
         u8  version;
@@ -218,7 +225,7 @@ namespace ams::ldr {
         u32 kac_size;
         u8  reserved_238[0x8];
     };
-    static_assert(sizeof(Acid) == 0x240 && util::is_pod<Acid>::value, "Acid definition!");
+    static_assert(sizeof(Acid) == 2 * Acid::SignatureSize + 0x40 && util::is_pod<Acid>::value, "Acid definition!");
 
     struct Npdm {
         static constexpr u32 Magic = util::FourCC<'M','E','T','A'>::Code;

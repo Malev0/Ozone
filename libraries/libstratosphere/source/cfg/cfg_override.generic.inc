@@ -17,19 +17,21 @@
 
 namespace ams::cfg {
 
+    /* Boards without Atmosphere's SD card configuration have no overrides: programs load as on */
+    /* unmodified firmware.                                                                       */
     OverrideStatus CaptureOverrideStatus(ncm::ProgramId program_id) {
         AMS_UNUSED(program_id);
-        AMS_ABORT("TODO: How should this work?");
+        return OverrideStatus{};
     }
 
     OverrideLocale GetOverrideLocale(ncm::ProgramId program_id) {
         AMS_UNUSED(program_id);
-        AMS_ABORT("TODO: How should this work?");
+        return OverrideLocale{};
     }
 
     /* HBL Configuration utilities. */
     const char *GetHblPath() {
-        AMS_ABORT("TODO: How should this work?");
+        return "/atmosphere/hbl.nsp";
     }
 
 }
