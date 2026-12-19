@@ -142,6 +142,7 @@ SECTIONS
 	{
 		*(.data .data.* .gnu.linkonce.d.*)
 		SORT(CONSTRUCTORS)
+		. = ALIGN(8);
 	} :krnlldr
 
 	__bss_start__ = .;
