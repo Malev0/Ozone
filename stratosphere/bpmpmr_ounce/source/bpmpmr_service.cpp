@@ -41,6 +41,11 @@ namespace ams::bpmpmr {
         constexpr u32 MaximumClockRate = 1'600'000'000;
         constexpr s32 ClockRateTypeRange = 1;
 
+        /* nvservices reads this GPU clock to configure the FECS watchdog.
+         * Use a provisional boot rate until the GPU clock tree is modelled. */
+        constexpr u32 GpuClockDeviceCode = 0x40000429;
+        constexpr u32 GpuBootClockRate = 300'000'000;
+
         ModuleState &GetState(u32 device_code) {
             std::scoped_lock lk(g_lock);
             for (size_t i = 0; i < g_device_count; ++i) {
@@ -51,7 +56,14 @@ namespace ams::bpmpmr {
             AMS_ABORT_UNLESS(g_device_count < MaxDevices);
             auto &dev = g_devices[g_device_count++];
             dev.device_code = device_code;
-            dev.state = { .clock_rate = 0, .clock_enabled = false, .power_enabled = false, .reset_asserted = true, .reserved = 0, .minimum_voltage_clock_rate = 0 };
+            dev.state = {
+                .clock_rate = device_code == GpuClockDeviceCode ? GpuBootClockRate : 0,
+                .clock_enabled = false,
+                .power_enabled = false,
+                .reset_asserted = true,
+                .reserved = 0,
+                .minimum_voltage_clock_rate = 0,
+            };
             return dev.state;
         }
 
