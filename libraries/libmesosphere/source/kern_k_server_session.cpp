@@ -1209,8 +1209,14 @@ namespace ams::kern {
             /* Ensure that we can handle new requests. */
             #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
             if (m_parent->IsServerClosed()) {
-                MESOSPHERE_RELEASE_LOG("[ipc] %s sent on a session whose server side %s closed\n",
-                                       GetCurrentProcess().GetName(), m_parent->GetServerClosedBy()[0] ? m_parent->GetServerClosedBy() : "(client closed first)");
+                /* A client that retries forever would flood the log: report the first 64. */
+                static constinit u32 s_closed_send_logs = 0;
+                if (s_closed_send_logs < 64) {
+                    ++s_closed_send_logs;
+                    MESOSPHERE_RELEASE_LOG("[ipc] %s sent on a session whose server side %s closed%s\n",
+                                           GetCurrentProcess().GetName(), m_parent->GetServerClosedBy()[0] ? m_parent->GetServerClosedBy() : "(client closed first)",
+                                           s_closed_send_logs == 64 ? " (further reports suppressed)" : "");
+                }
             }
             #endif
             R_UNLESS(!m_parent->IsServerClosed(), svc::ResultSessionClosed());

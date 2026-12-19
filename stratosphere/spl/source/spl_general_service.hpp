@@ -29,6 +29,7 @@ namespace ams::spl::impl {
 #define AMS_SPL_I_OUNCE_GENERAL_EXTENSION(C, H) \
     AMS_SF_METHOD_INFO(C, H, 2, Result, GetDeviceId, (sf::Out<spl::impl::OunceDeviceId> out), (out)) \
     AMS_SF_METHOD_INFO(C, H, 4, Result, GetCommand4Value, (sf::Out<u32> out), (out)) \
+    AMS_SF_METHOD_INFO(C, H, 2002, Result, GcUnknown2002, (const sf::OutPointerBuffer &out, const sf::InPointerBuffer &in1, const sf::InPointerBuffer &in2, const sf::InPointerBuffer &in3, u32 value), (out, in1, in2, in3, value)) \
     AMS_SF_METHOD_INFO(C, H, 6000, Result, NvUnknown6000, (u32 engine), (engine)) \
     AMS_SF_METHOD_INFO(C, H, 6002, Result, NvUnknown6002, (), ())
 
@@ -86,6 +87,29 @@ namespace ams::spl {
                 char buf[0x40];
                 const int len = util::TSNPrintf(buf, sizeof(buf), "[spl:nv] 6000(%u)\n", engine);
                 static_cast<void>(svc::OutputDebugString(buf, len));
+                R_SUCCEED();
+            }
+
+            /* spl:gc 2002, the first request gc makes at start-up (buffer attributes 0xA, 0x9, 0x9,  */
+            /* 0x9 and a u32, read from gc's proxy; only the result is read back). At boot gc sends  */
+            /* 0x60 bytes, a 12-byte and a 16-byte value, with key index 0, and wants 0x60 bytes     */
+            /* back: an AES-GCM decryption (nonce, tag) with a key the secure monitor holds, which   */
+            /* the emulator does not have. The inputs are logged and the output is zeroed.           */
+            Result GcUnknown2002(const sf::OutPointerBuffer &out, const sf::InPointerBuffer &in1, const sf::InPointerBuffer &in2, const sf::InPointerBuffer &in3, u32 value) {
+                char buf[0x100];
+                int len = util::TSNPrintf(buf, sizeof(buf), "[spl:gc] 2002(value 0x%x, in sizes 0x%zx 0x%zx 0x%zx, out size 0x%zx)\n", value, in1.GetSize(), in2.GetSize(), in3.GetSize(), out.GetSize());
+                static_cast<void>(svc::OutputDebugString(buf, len));
+                const sf::InPointerBuffer *ins[] = { std::addressof(in1), std::addressof(in2), std::addressof(in3) };
+                for (int i = 0; i < 3; ++i) {
+                    const u8 *p = ins[i]->GetPointer();
+                    len = util::TSNPrintf(buf, sizeof(buf), "[spl:gc]   in%d:", i + 1);
+                    for (size_t j = 0; j < std::min<size_t>(ins[i]->GetSize(), 16); ++j) {
+                        len += util::TSNPrintf(buf + len, sizeof(buf) - len, " %02x", p[j]);
+                    }
+                    len += util::TSNPrintf(buf + len, sizeof(buf) - len, "\n");
+                    static_cast<void>(svc::OutputDebugString(buf, len));
+                }
+                std::memset(out.GetPointer(), 0, out.GetSize());
                 R_SUCCEED();
             }
 

@@ -60,6 +60,11 @@ namespace ams::kern::svc {
             /* Add the event to the handle table. */
             R_TRY(handle_table.Add(out, event));
 
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            /* Research emulator: record which interrupts each driver waits on. */
+            MESOSPHERE_LOG("CreateInterruptEvent(irq %d, type %d) for %s\n", interrupt_id, static_cast<int>(type), process.GetName());
+            #endif
+
             R_SUCCEED();
         }
 

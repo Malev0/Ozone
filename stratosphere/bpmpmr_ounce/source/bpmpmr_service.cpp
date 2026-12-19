@@ -356,7 +356,20 @@ namespace ams::bpmpmr {
                 len += util::TSNPrintf(line + len, sizeof(line) - len, " %02x", dst[i]);
             }
         }
-        Log("%s\n", line);
+        /* Bus polls some PMIC registers continuously: log a transaction only when it differs */
+        /* from the previous one, and count the identical repeats in between.               */
+        static constinit char s_last_line[sizeof(line)] = {};
+        static constinit u32 s_repeats = 0;
+        if (std::strcmp(line, s_last_line) == 0) {
+            ++s_repeats;
+        } else {
+            if (s_repeats > 0) {
+                Log("[bpmpmr:i] (previous transaction repeated %u times)\n", s_repeats);
+                s_repeats = 0;
+            }
+            std::memcpy(s_last_line, line, sizeof(line));
+            Log("%s\n", line);
+        }
         R_RETURN(result);
     }
 

@@ -267,6 +267,22 @@ namespace ams::sf::hipc {
                                                             pid, R_CURRENT_RESULT.GetValue(), static_cast<u32>(GetCmifCommandType(message)),
                                                             words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7]);
                             static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+
+                            /* The CMIF header follows padding to 16 bytes: show its command ID and the buffers sent. */
+                            for (size_t i = 0; i < 8; ++i) {
+                                if (words[i] == 0x49434653) {
+                                    const int len2 = util::TSNPrintf(buf, sizeof(buf), "[sf]   command %u, x%u a%u b%u w%u c%u, raw words %u\n",
+                                                                     words[i + 2], request.meta.num_send_statics, request.meta.num_send_buffers, request.meta.num_recv_buffers,
+                                                                     request.meta.num_exch_buffers, request.meta.num_recv_statics, request.meta.num_data_words);
+                                    static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len2, sizeof(buf) - 1)));
+                                    for (u32 b = 0; b < request.meta.num_send_buffers + request.meta.num_recv_buffers; ++b) {
+                                        const auto &d = (b < request.meta.num_send_buffers) ? request.data.send_buffers[b] : request.data.recv_buffers[b - request.meta.num_send_buffers];
+                                        const int len3 = util::TSNPrintf(buf, sizeof(buf), "[sf]   %s buffer %u: mode %u, size 0x%x\n", (b < request.meta.num_send_buffers) ? "send" : "recv", b, d.mode, d.size_low);
+                                        static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len3, sizeof(buf) - 1)));
+                                    }
+                                    break;
+                                }
+                            }
                         }
                         #endif
                         this->CloseSessionImpl(session);

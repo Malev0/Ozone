@@ -24,6 +24,8 @@ namespace ams::fssrv::emu {
         SdCardDetection,
         GameCardDetection,
         SystemDataUpdate,
+        SdCardAwakenReady,
+        GameCardAwakenReady,
     };
 
     class EventNotifier {

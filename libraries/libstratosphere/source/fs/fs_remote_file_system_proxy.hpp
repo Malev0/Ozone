@@ -207,6 +207,21 @@ namespace ams::fs {
                 R_RETURN(fsReadSaveDataFileSystemExtraDataBySaveDataSpaceId(buffer.GetPointer(), buffer.GetSize(), static_cast<::FsSaveDataSpaceId>(space_id), save_data_id));
             }
 
+            Result OpenSaveDataInfoReader(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataInfoReader>> out) {
+                AMS_UNUSED(out);
+                AMS_ABORT("TODO");
+            }
+
+            Result OpenSaveDataInfoReaderBySaveDataSpaceId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataInfoReader>> out, u8 space_id) {
+                AMS_UNUSED(out, space_id);
+                AMS_ABORT("TODO");
+            }
+
+            Result OpenSaveDataInfoReaderWithFilter(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataInfoReader>> out, u8 space_id, const fs::SaveDataFilter &filter) {
+                AMS_UNUSED(out, space_id, filter);
+                AMS_ABORT("TODO");
+            }
+
             Result FindSaveDataWithFilter(ams::sf::Out<s64> out_count, const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataFilter &filter) {
                 const struct {
                     u8 space_id;
@@ -301,6 +316,14 @@ namespace ams::fs {
             }
 
             Result OpenGameCardDetectionEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
+                AMS_ABORT("TODO");
+            }
+
+            Result OpenSdCardAwakenReadyEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
+                AMS_ABORT("TODO");
+            }
+
+            Result OpenGameCardAwakenReadyEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
                 AMS_ABORT("TODO");
             }
 

@@ -684,6 +684,37 @@ namespace ams::sm::impl {
             R_CONVERT(svc::ResultOutOfSessions, sm::ResultOutOfSessions())
         } R_END_TRY_CATCH;
 
+        #if defined(AMS_BUILD_FOR_DEBUGGING)
+        {
+            /* Log the first connection of each process to each service, so that a request a server */
+            /* acts on can be traced to its clients (ptm reconnects for every sample it takes).      */
+            constexpr size_t MaxLoggedOpens = 1024;
+            static constinit struct { u64 pid; u64 name; } s_logged[MaxLoggedOpens] = {};
+            static constinit size_t s_num_logged = 0;
+            u64 name_value;
+            std::memcpy(std::addressof(name_value), service.name, sizeof(name_value));
+            bool seen = false;
+            for (size_t i = 0; i < s_num_logged; ++i) {
+                if (s_logged[i].pid == process_id.value && s_logged[i].name == name_value) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen) {
+                R_SUCCEED();
+            }
+            if (s_num_logged < MaxLoggedOpens) {
+                s_logged[s_num_logged++] = { process_id.value, name_value };
+            }
+
+            char name[sizeof(service.name) + 1] = {};
+            std::memcpy(name, service.name, sizeof(service.name));
+            char buf[0x50];
+            const int len = util::TSNPrintf(buf, sizeof(buf), "[sm] pid %lu opens \"%s\"\n", process_id.value, name);
+            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+        }
+        #endif
+
         R_SUCCEED();
     }
 

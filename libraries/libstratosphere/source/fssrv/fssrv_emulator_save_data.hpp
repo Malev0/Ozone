@@ -38,6 +38,20 @@ namespace ams::fssrv::emu {
     Result ExtendSaveData(fs::SaveDataSpaceId space_id, fs::SaveDataId save_id, s64 available_size, s64 journal_size);
 
     /* Lists the saves in a space that a filter selects, as the save data indexer's search does. */
-    Result FindSaveData(s64 *out_count, fs::SaveDataInfo *out, size_t max_count, fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter);
+    /* The first `skip` matches are passed over, so a reader can continue where it stopped.     */
+    Result FindSaveData(s64 *out_count, fs::SaveDataInfo *out, size_t max_count, fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter, s64 skip = 0);
+
+    /* fsp-srv's ISaveDataInfoReader: walks the saves a filter selects in one space. */
+    class SaveDataInfoReader {
+        private:
+            fs::SaveDataSpaceId m_space_id;
+            fs::SaveDataFilter m_filter;
+            s64 m_read;
+        public:
+            SaveDataInfoReader(fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter) : m_space_id(space_id), m_filter(filter), m_read(0) { /* ... */ }
+
+            Result Read(ams::sf::Out<s64> out_count, const ams::sf::OutBuffer &out_entries);
+    };
+    static_assert(fssrv::sf::IsISaveDataInfoReader<SaveDataInfoReader>);
 
 }

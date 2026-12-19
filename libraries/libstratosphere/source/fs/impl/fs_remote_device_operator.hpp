@@ -96,6 +96,11 @@ namespace ams::fs::impl {
             Result GetGameCardDeviceId(ams::sf::OutBuffer out, s64 size) {
                 R_RETURN(fsDeviceOperatorGetGameCardDeviceId(std::addressof(m_operator), out.GetPointer(), out.GetSize(), size));
             }
+
+            Result OpenStorageDeviceManager(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceManager>> out, u8 type) {
+                AMS_UNUSED(out, type);
+                AMS_ABORT("TODO");
+            }
     };
     static_assert(fssrv::sf::IsIDeviceOperator<RemoteDeviceOperator>);
     #endif

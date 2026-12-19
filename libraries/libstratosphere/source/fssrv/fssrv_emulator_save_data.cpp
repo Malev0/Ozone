@@ -247,7 +247,7 @@ namespace ams::fssrv::emu {
         R_RETURN(WriteExtraData(fs.get(), save_id, extra));
     }
 
-    Result FindSaveData(s64 *out_count, fs::SaveDataInfo *out, size_t max_count, fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter) {
+    Result FindSaveData(s64 *out_count, fs::SaveDataInfo *out, size_t max_count, fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter, s64 skip) {
         *out_count = 0;
 
         std::shared_ptr<fs::fsa::IFileSystem> fs;
@@ -281,6 +281,10 @@ namespace ams::fssrv::emu {
             if (R_FAILED(ReadExtraData(std::addressof(extra), fs.get(), save_id)) || !FilterIncludes(filter, extra.attr)) {
                 continue;
             }
+            if (skip > 0) {
+                --skip;
+                continue;
+            }
 
             auto &info = out[found++];
             std::memset(std::addressof(info), 0, sizeof(info));
@@ -296,6 +300,15 @@ namespace ams::fssrv::emu {
         }
 
         *out_count = found;
+        R_SUCCEED();
+    }
+
+    Result SaveDataInfoReader::Read(ams::sf::Out<s64> out_count, const ams::sf::OutBuffer &out_entries) {
+        const size_t max_count = out_entries.GetSize() / sizeof(fs::SaveDataInfo);
+        s64 count = 0;
+        R_TRY(FindSaveData(std::addressof(count), reinterpret_cast<fs::SaveDataInfo *>(out_entries.GetPointer()), max_count, m_space_id, m_filter, m_read));
+        m_read += count;
+        *out_count = count;
         R_SUCCEED();
     }
 
