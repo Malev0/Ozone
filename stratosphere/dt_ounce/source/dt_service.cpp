@@ -140,6 +140,25 @@ namespace ams::dt {
         R_SUCCEED();
     }
 
+    /* Command 9 (from Bus): whether a node is usable. Bus skips a controller when this is   */
+    /* false; it asked about /i2c@3160000, whose status is "disabled". Standard device tree    */
+    /* semantics are assumed: no status property, "okay" or "ok" means enabled.                */
+    Result DeviceTreeService::IsNodeEnabled(tipc::Out<bool> out, s32 node) {
+        SetCall("IsNodeEnabled", node, "");
+
+        s32 len = 0;
+        const char *status = static_cast<const char *>(g_tree->GetProperty(node, "status", std::addressof(len)));
+        if (status == nullptr) {
+            R_UNLESS(len == fdt::ErrNotFound, MakeFdtResult(len));
+            *out = true;
+            R_SUCCEED();
+        }
+
+        const auto Is = [&](const char *v) { return static_cast<size_t>(len) == std::strlen(v) + 1 && std::memcmp(status, v, len) == 0; };
+        *out = Is("okay") || Is("ok");
+        R_SUCCEED();
+    }
+
     Result DeviceTreeService::HasProperty(tipc::Out<bool> out, const tipc::InBuffer &name, s32 node) {
         char str[0x100];
         R_UNLESS(CopyString(str, sizeof(str), name), MakeFdtResult(fdt::ErrBadValue));
@@ -195,7 +214,9 @@ namespace ams::dt {
 
     Result DeviceTreeService::GetInterrupts(tipc::Out<s32> out, const tipc::OutBuffer &buf, s32 count, s32 node, s32 index) {
         SetCall("GetInterrupts", node);
-        /* Each entry is three u32 cells (GIC: type, number, flags), in host byte order. */
+        /* Each entry is three u32s. Word 0 is the GIC interrupt id the client passes to          */
+        /* svcCreateInterruptEvent: SPI n is n + 32 and PPI n is n + 16 (Bus's permitted IRQs     */
+        /* match this). Words 1 and 2 are inferred: the trigger flags cell, then 0.              */
         constexpr size_t EntrySize = 3 * sizeof(u32);
         R_UNLESS(count >= 0 && index >= 0, MakeFdtResult(fdt::ErrBadValue));
         R_UNLESS(buf.GetSize() >= static_cast<size_t>(count) * EntrySize, MakeFdtResult(fdt::ErrNoSpace));
@@ -211,8 +232,14 @@ namespace ams::dt {
         s32 written = 0;
         for (s32 i = index; i < total && written < count; ++i, ++written) {
             u32 entry[3] = {};
-            for (s32 c = 0; c < std::min<s32>(cells, 3); ++c) {
-                entry[c] = static_cast<u32>(ReadCells(p + (i * cells + c) * 4, 1));
+            const u8 *spec = p + i * cells * 4;
+            if (cells >= 3) {
+                const u32 type   = static_cast<u32>(ReadCells(spec, 1));
+                const u32 number = static_cast<u32>(ReadCells(spec + 4, 1));
+                entry[0] = number + (type == 1 ? 16 : 32);
+                entry[1] = static_cast<u32>(ReadCells(spec + 8, 1));
+            } else {
+                entry[0] = static_cast<u32>(ReadCells(spec, 1));
             }
             std::memcpy(buf.GetPointer() + written * EntrySize, entry, EntrySize);
         }

@@ -522,6 +522,17 @@ namespace ams::sm::impl {
             free_service->is_light         = is_light;
             free_service->spaces           = spaces;
 
+            #if defined(AMS_BUILD_FOR_DEBUGGING)
+            {
+                /* Log registrations, so that a stalled boot shows which services exist. */
+                char name[sizeof(service.name) + 1] = {};
+                std::memcpy(name, service.name, sizeof(service.name));
+                char buf[0x60];
+                const int len = util::TSNPrintf(buf, sizeof(buf), "[sm] pid %lu registers \"%s\"\n", process_id.value, name);
+                static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+            }
+            #endif
+
             /* This might undefer some requests. */
             TriggerResume(service);
 

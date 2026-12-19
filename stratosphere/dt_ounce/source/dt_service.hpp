@@ -27,6 +27,7 @@
     AMS_TIPC_METHOD_INFO(C, H,  4, Result, GetParent,          (tipc::Out<s32> out, s32 node),                                                                                         (out, node))             \
     AMS_TIPC_METHOD_INFO(C, H,  5, Result, GetChildByPath,     (tipc::Out<s32> out, const tipc::InBuffer &path, s32 node),                                                             (out, path, node))       \
     AMS_TIPC_METHOD_INFO(C, H,  7, Result, GetChildren,        (tipc::Out<s32> out, const tipc::OutBuffer &buf, s32 count, s32 node),                                                  (out, buf, count, node)) \
+    AMS_TIPC_METHOD_INFO(C, H,  9, Result, IsNodeEnabled,      (tipc::Out<bool> out, s32 node),                                                                                        (out, node))             \
     AMS_TIPC_METHOD_INFO(C, H, 10, Result, HasProperty,        (tipc::Out<bool> out, const tipc::InBuffer &name, s32 node),                                                            (out, name, node))       \
     AMS_TIPC_METHOD_INFO(C, H, 11, Result, GetPropertySize,    (tipc::Out<u32> out, const tipc::InBuffer &name, s32 node),                                                             (out, name, node))       \
     AMS_TIPC_METHOD_INFO(C, H, 12, Result, GetProperty,        (tipc::Out<u32> out, const tipc::InBuffer &name, const tipc::OutBuffer &buf, s32 node, u32 offset),                     (out, name, buf, node, offset)) \
@@ -50,6 +51,7 @@ namespace ams::dt {
             Result GetParent(tipc::Out<s32> out, s32 node);
             Result GetChildByPath(tipc::Out<s32> out, const tipc::InBuffer &path, s32 node);
             Result GetChildren(tipc::Out<s32> out, const tipc::OutBuffer &buf, s32 count, s32 node);
+            Result IsNodeEnabled(tipc::Out<bool> out, s32 node);
             Result HasProperty(tipc::Out<bool> out, const tipc::InBuffer &name, s32 node);
             Result GetPropertySize(tipc::Out<u32> out, const tipc::InBuffer &name, s32 node);
             Result GetProperty(tipc::Out<u32> out, const tipc::InBuffer &name, const tipc::OutBuffer &buf, s32 node, u32 offset);
