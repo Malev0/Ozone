@@ -17,6 +17,7 @@
 #include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
 #include "fs_host_file_system.hpp"
 #include "fs_semihosting.hpp"
+#include "fs_nand.hpp"
 
 /* FS for the Switch 2 research emulator, stage A.                                               */
 /*                                                                                               */
@@ -54,10 +55,12 @@ namespace ams {
             /* Host-side configuration: ounce-hostfs.cfg in QEMU's working directory. */
             /*   line 1: system content root, holding <program id>/exefs/...        */
             /*   line 2: SD card root                                               */
+            /*   line 3: NAND image (ounce/tools/mknand), optional                  */
             constexpr const char ConfigPath[] = "ounce-hostfs.cfg";
 
             constinit char g_system_root[fs::EntryNameLengthMax + 1] = {};
             constinit char g_sd_card_root[fs::EntryNameLengthMax + 1] = {};
+            constinit char g_nand_image[fs::EntryNameLengthMax + 1] = {};
 
             void ReadLine(char *dst, size_t dst_size, const char *&src, const char *end) {
                 size_t len = 0;
@@ -86,6 +89,7 @@ namespace ams {
                 const char *cur = buf;
                 ReadLine(g_system_root, sizeof(g_system_root), cur, buf + size);
                 ReadLine(g_sd_card_root, sizeof(g_sd_card_root), cur, buf + size);
+                ReadLine(g_nand_image, sizeof(g_nand_image), cur, buf + size);
 
                 Log("[fs] host system content: %s\n", g_system_root);
                 Log("[fs] host SD card: %s\n", g_sd_card_root);
@@ -120,6 +124,10 @@ namespace ams {
                         *out = std::move(fs);
                         R_SUCCEED();
                     }
+
+                    virtual Result OpenBisFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::BisPartitionId id) override {
+                        R_RETURN(fs::emu::OpenBisFileSystem(out, id));
+                    }
             };
 
             constinit util::TypedStorage<HostContentSource> g_content_source = {};
@@ -140,6 +148,7 @@ namespace ams {
 
             /* Content. */
             LoadConfig();
+            InitializeNand(g_nand_image);
             util::ConstructAt(g_content_source);
             fssrv::emu::SetContentSource(util::GetPointer(g_content_source));
 

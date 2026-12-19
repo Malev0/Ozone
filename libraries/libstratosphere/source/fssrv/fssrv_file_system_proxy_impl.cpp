@@ -18,6 +18,7 @@
 #include "impl/fssrv_allocator_for_service_framework.hpp"
 #include "impl/fssrv_program_info.hpp"
 #include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
+#include "fssrv_emulator_save_data.hpp"
 
 namespace ams::fssrv {
 
@@ -99,7 +100,20 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenBisFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 id) {
-        R_RETURN(NotImplementedForEmulator("OpenBisFileSystem"));
+        /* TODO FS-REIMPL: access control; raw (non-FAT) partitions. */
+        auto *source = emu::GetContentSource();
+        R_UNLESS(source != nullptr, fs::ResultPartitionNotFound());
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(source->OpenBisFileSystem(std::addressof(fs), static_cast<fs::BisPartitionId>(id)));
+        if (path.str[0] != 0 && !(path.str[0] == '/' && path.str[1] == 0)) {
+            fs::Path sub_path;
+            R_TRY(sub_path.Initialize(path.str));
+            auto subdir_fs = fs::AllocateShared<fssystem::SubDirectoryFileSystem>(std::move(fs));
+            R_UNLESS(subdir_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+            R_TRY(subdir_fs->Initialize(sub_path));
+            fs = std::move(subdir_fs);
+        }
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenBisStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, u32 id) {
@@ -107,7 +121,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::InvalidateBisCache() {
-        R_RETURN(NotImplementedForEmulator("InvalidateBisCache"));
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::OpenHostFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path) {
@@ -130,7 +144,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::DeleteSaveDataFileSystem(u64 save_data_id) {
-        R_RETURN(NotImplementedForEmulator("DeleteSaveDataFileSystem"));
+        R_RETURN(emu::DeleteSaveData(fs::SaveDataSpaceId::System, save_data_id));
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystem(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info) {
@@ -138,7 +152,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystemBySystemSaveDataId(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info) {
-        R_RETURN(NotImplementedForEmulator("CreateSaveDataFileSystemBySystemSaveDataId"));
+        R_RETURN(emu::CreateSaveData(attribute, creation_info));
     }
 
     Result FileSystemProxyImpl::RegisterSaveDataFileSystemAtomicDeletion(const ams::sf::InBuffer &save_data_ids) {
@@ -146,7 +160,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::DeleteSaveDataFileSystemBySaveDataSpaceId(u8 indexer_space_id, u64 save_data_id) {
-        R_RETURN(NotImplementedForEmulator("DeleteSaveDataFileSystemBySaveDataSpaceId"));
+        R_RETURN(emu::DeleteSaveData(static_cast<fs::SaveDataSpaceId>(indexer_space_id), save_data_id));
     }
 
     Result FileSystemProxyImpl::FormatSdCardDryRun() {
@@ -247,7 +261,9 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenSaveDataFileSystemBySystemSaveDataId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
-        R_RETURN(NotImplementedForEmulator("OpenSaveDataFileSystemBySystemSaveDataId"));
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenSaveData(std::addressof(fs), static_cast<fs::SaveDataSpaceId>(space_id), attribute));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenReadOnlySaveDataFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
@@ -255,15 +271,18 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(const ams::sf::OutBuffer &buffer, u8 space_id, u64 save_data_id) {
-        R_RETURN(NotImplementedForEmulator("ReadSaveDataFileSystemExtraDataBySaveDataSpaceId"));
+        R_UNLESS(buffer.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+        R_RETURN(emu::ReadSaveDataExtraData(reinterpret_cast<fs::SaveDataExtraData *>(buffer.GetPointer()), static_cast<fs::SaveDataSpaceId>(space_id), save_data_id));
     }
 
     Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraData(const ams::sf::OutBuffer &buffer, u64 save_data_id) {
-        R_RETURN(NotImplementedForEmulator("ReadSaveDataFileSystemExtraData"));
+        R_UNLESS(buffer.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+        R_RETURN(emu::ReadSaveDataExtraData(reinterpret_cast<fs::SaveDataExtraData *>(buffer.GetPointer()), util::nullopt, save_data_id));
     }
 
     Result FileSystemProxyImpl::WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer) {
-        R_RETURN(NotImplementedForEmulator("WriteSaveDataFileSystemExtraData"));
+        R_UNLESS(buffer.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+        R_RETURN(emu::WriteSaveDataExtraData(static_cast<fs::SaveDataSpaceId>(space_id), save_data_id, *reinterpret_cast<const fs::SaveDataExtraData *>(buffer.GetPointer())));
     }
 
     /* ... */
@@ -275,7 +294,24 @@ namespace ams::fssrv {
     /* ... */
 
     Result FileSystemProxyImpl::OpenContentStorageFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u32 id) {
-        R_RETURN(NotImplementedForEmulator("OpenContentStorageFileSystem"));
+        /* Content storage is /Contents on the System or User partition (Nintendo/Contents on the SD card). */
+        auto *source = emu::GetContentSource();
+        R_UNLESS(source != nullptr, fs::ResultPartitionNotFound());
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        const char *root = "/Contents";
+        switch (static_cast<fs::ContentStorageId>(id)) {
+            case fs::ContentStorageId::System: R_TRY(source->OpenBisFileSystem(std::addressof(fs), fs::BisPartitionId::System)); break;
+            case fs::ContentStorageId::User:   R_TRY(source->OpenBisFileSystem(std::addressof(fs), fs::BisPartitionId::User));   break;
+            case fs::ContentStorageId::SdCard: R_TRY(source->OpenSdCardFileSystem(std::addressof(fs))); root = "/Nintendo/Contents"; break;
+            default: R_THROW(fs::ResultInvalidArgument());
+        }
+        fs::Path root_path;
+        R_TRY(root_path.Initialize(root));
+        R_TRY(fssystem::EnsureDirectory(fs.get(), root_path));
+        auto subdir_fs = fs::AllocateShared<fssystem::SubDirectoryFileSystem>(std::move(fs));
+        R_UNLESS(subdir_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        R_TRY(subdir_fs->Initialize(root_path));
+        R_RETURN(WrapFileSystem(out, std::move(subdir_fs)));
     }
 
     /* ... */
@@ -409,7 +445,8 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::IsSignedSystemPartitionOnSdCardValid(ams::sf::Out<bool> out) {
-        R_RETURN(NotImplementedForEmulator("IsSignedSystemPartitionOnSdCardValid"));
+        *out = false;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::OpenAccessFailureDetectionEventNotifier() {
@@ -439,7 +476,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::DisableAutoSaveDataCreation() {
-        R_RETURN(NotImplementedForEmulator("DisableAutoSaveDataCreation"));
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::SetGlobalAccessLogMode(u32 mode) {

@@ -18,6 +18,7 @@
 #include <stratosphere/fs/fsa/fs_ifilesystem.hpp>
 #include <stratosphere/ncm/ncm_ids.hpp>
 #include <stratosphere/ncm/ncm_storage_id.hpp>
+#include <stratosphere/fs/fs_bis.hpp>
 
 namespace ams::fssrv::emu {
 
@@ -34,6 +35,9 @@ namespace ams::fssrv::emu {
 
             /* The SD card's file system. */
             virtual Result OpenSdCardFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out) = 0;
+
+            /* A FAT BIS partition (CalibrationFile, SafeMode, System, User), as plaintext. */
+            virtual Result OpenBisFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::BisPartitionId id) = 0;
     };
 
     void SetContentSource(IContentSource *source);

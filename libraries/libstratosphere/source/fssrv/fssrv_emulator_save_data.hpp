@@ -1,0 +1,37 @@
+/*
+ * Copyright (c) Atmosphère-NX
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms and conditions of the GNU General Public License,
+ * version 2, as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+#pragma once
+#include <stratosphere.hpp>
+
+namespace ams::fssrv::emu {
+
+    /* Save data for the research emulator, stored on the BIS partition of its save data space.   */
+    /*                                                                                            */
+    /* Layout on the partition (Nintendo's FS uses the same two top-level directories):           */
+    /*   /save/<save id>                 the save, as a directory save (committed/working dirs)   */
+    /*   /saveMeta/<save id>/extradata   its SaveDataExtraData (0x200 bytes)                      */
+    /* The console stores each save as a single journaled save file with the extra data in its    */
+    /* header; that container format is not reimplemented yet.                                    */
+
+    Result CreateSaveData(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info);
+    Result OpenSaveData(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute);
+    Result DeleteSaveData(fs::SaveDataSpaceId space_id, fs::SaveDataId save_id);
+
+    /* With no space id, every save data space is searched, as fsp-srv's by-id commands do. */
+    Result ReadSaveDataExtraData(fs::SaveDataExtraData *out, util::optional<fs::SaveDataSpaceId> space_id, fs::SaveDataId save_id);
+    Result WriteSaveDataExtraData(fs::SaveDataSpaceId space_id, fs::SaveDataId save_id, const fs::SaveDataExtraData &extra_data);
+
+}

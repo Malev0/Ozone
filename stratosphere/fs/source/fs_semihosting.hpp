@@ -25,13 +25,15 @@ namespace ams::fs::emu::semihosting {
         Operation_Open   = 0x01,
         Operation_Close  = 0x02,
         Operation_Write0 = 0x04,
+        Operation_Write  = 0x05,
         Operation_Read   = 0x06,
         Operation_Seek   = 0x0A,
         Operation_FLen   = 0x0C,
     };
 
-    /* Open modes, as in fopen: 1 is "rb". */
-    constexpr inline u64 OpenMode_ReadBinary = 1;
+    /* Open modes, as in fopen: 1 is "rb", 3 is "r+b". */
+    constexpr inline u64 OpenMode_ReadBinary      = 1;
+    constexpr inline u64 OpenMode_ReadWriteBinary = 3;
 
     ALWAYS_INLINE s64 Call(Operation op, const void *param) {
         register u64 x0 __asm__("x0") = op;
@@ -54,6 +56,12 @@ namespace ams::fs::emu::semihosting {
     inline s64 Read(s64 handle, void *dst, size_t size) {
         const u64 params[3] = { static_cast<u64>(handle), reinterpret_cast<u64>(dst), size };
         return Call(Operation_Read, params);
+    }
+
+    /* Returns the number of bytes not written. */
+    inline s64 Write(s64 handle, const void *src, size_t size) {
+        const u64 params[3] = { static_cast<u64>(handle), reinterpret_cast<u64>(src), size };
+        return Call(Operation_Write, params);
     }
 
     inline bool Seek(s64 handle, s64 offset) {

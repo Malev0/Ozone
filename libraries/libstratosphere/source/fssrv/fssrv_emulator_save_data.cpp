@@ -1,0 +1,221 @@
+/*
+ * Copyright (c) Atmosphère-NX
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms and conditions of the GNU General Public License,
+ * version 2, as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+#include <stratosphere.hpp>
+#include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
+#include "fssrv_emulator_save_data.hpp"
+
+namespace ams::fssrv::emu {
+
+    namespace {
+
+        constexpr fs::SaveDataSpaceId SearchOrder[] = {
+            fs::SaveDataSpaceId::System,
+            fs::SaveDataSpaceId::User,
+            fs::SaveDataSpaceId::SafeMode,
+        };
+
+        Result GetBisPartition(fs::BisPartitionId *out, fs::SaveDataSpaceId space_id) {
+            switch (space_id) {
+                case fs::SaveDataSpaceId::System:
+                case fs::SaveDataSpaceId::ProperSystem:
+                    *out = fs::BisPartitionId::System;
+                    R_SUCCEED();
+                case fs::SaveDataSpaceId::User:
+                    *out = fs::BisPartitionId::User;
+                    R_SUCCEED();
+                case fs::SaveDataSpaceId::SafeMode:
+                    *out = fs::BisPartitionId::SafeMode;
+                    R_SUCCEED();
+                default:
+                    /* TODO FS-REIMPL: SD card and temporary save data spaces. */
+                    R_THROW(fs::ResultInvalidSaveDataSpaceId());
+            }
+        }
+
+        Result OpenSpaceFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id) {
+            fs::BisPartitionId partition;
+            R_TRY(GetBisPartition(std::addressof(partition), space_id));
+
+            auto *source = GetContentSource();
+            R_UNLESS(source != nullptr, fs::ResultPartitionNotFound());
+            R_RETURN(source->OpenBisFileSystem(out, partition));
+        }
+
+        struct Paths {
+            char save[0x30];
+            char meta_dir[0x30];
+            char extra[0x40];
+
+            explicit Paths(fs::SaveDataId id) {
+                util::TSNPrintf(save,     sizeof(save),     "/save/%016" PRIx64, id);
+                util::TSNPrintf(meta_dir, sizeof(meta_dir), "/saveMeta/%016" PRIx64, id);
+                util::TSNPrintf(extra,    sizeof(extra),    "/saveMeta/%016" PRIx64 "/extradata", id);
+            }
+        };
+
+        Result MakePath(fs::Path *out, const char *str) {
+            R_RETURN(out->Initialize(str));
+        }
+
+        Result EnsureDirectory(fs::fsa::IFileSystem *fs, const char *str) {
+            fs::Path path;
+            R_TRY(MakePath(std::addressof(path), str));
+            R_RETURN(fssystem::EnsureDirectory(fs, path));
+        }
+
+        Result ReadExtraData(fs::SaveDataExtraData *out, fs::fsa::IFileSystem *fs, fs::SaveDataId save_id) {
+            const Paths paths(save_id);
+            fs::Path path;
+            R_TRY(MakePath(std::addressof(path), paths.extra));
+
+            std::unique_ptr<fs::fsa::IFile> file;
+            R_TRY_CATCH(fs->OpenFile(std::addressof(file), path, fs::OpenMode_Read)) {
+                R_CONVERT(fs::ResultPathNotFound, fs::ResultTargetNotFound())
+            } R_END_TRY_CATCH;
+
+            size_t read_size = 0;
+            R_TRY(file->Read(std::addressof(read_size), 0, out, sizeof(*out), fs::ReadOption::None));
+            R_UNLESS(read_size == sizeof(*out), fs::ResultSaveDataCorrupted());
+            R_SUCCEED();
+        }
+
+        Result WriteExtraData(fs::fsa::IFileSystem *fs, fs::SaveDataId save_id, const fs::SaveDataExtraData &extra_data) {
+            const Paths paths(save_id);
+            fs::Path path;
+            R_TRY(MakePath(std::addressof(path), paths.extra));
+
+            std::unique_ptr<fs::fsa::IFile> file;
+            R_TRY_CATCH(fs->OpenFile(std::addressof(file), path, fs::OpenMode_Write)) {
+                R_CONVERT(fs::ResultPathNotFound, fs::ResultTargetNotFound())
+            } R_END_TRY_CATCH;
+
+            R_RETURN(file->Write(0, std::addressof(extra_data), sizeof(extra_data), fs::WriteOption::Flush));
+        }
+
+    }
+
+    Result CreateSaveData(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info) {
+        /* TODO FS-REIMPL: save data indexer (account, bcat, device and cache saves). Only system saves, */
+        /* which are addressed by their system save data id, are supported.                          */
+        R_UNLESS(attribute.type == fs::SaveDataType::System || attribute.type == fs::SaveDataType::SystemBcat, fs::ResultInvalidArgument());
+        const fs::SaveDataId save_id = attribute.system_save_data_id;
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(OpenSpaceFileSystem(std::addressof(fs), creation_info.space_id));
+
+        const Paths paths(save_id);
+        fs::Path save_path;
+        R_TRY(MakePath(std::addressof(save_path), paths.save));
+
+        fs::DirectoryEntryType type;
+        R_UNLESS(fs->GetEntryType(std::addressof(type), save_path).IsFailure(), fs::ResultPathAlreadyExists());
+
+        R_TRY(EnsureDirectory(fs.get(), "/save"));
+        R_TRY(EnsureDirectory(fs.get(), paths.meta_dir));
+        R_TRY(fs->CreateDirectory(save_path));
+
+        fs::SaveDataExtraData extra_data = {};
+        extra_data.attr           = attribute;
+        extra_data.owner_id       = creation_info.owner_id;
+        extra_data.flags          = creation_info.flags;
+        extra_data.available_size = creation_info.size;
+        extra_data.journal_size   = creation_info.journal_size;
+
+        fs::Path extra_path;
+        R_TRY(MakePath(std::addressof(extra_path), paths.extra));
+        R_TRY(fs->CreateFile(extra_path, sizeof(extra_data), 0));
+        R_TRY(WriteExtraData(fs.get(), save_id, extra_data));
+
+        R_SUCCEED();
+    }
+
+    Result OpenSaveData(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute) {
+        R_UNLESS(attribute.type == fs::SaveDataType::System || attribute.type == fs::SaveDataType::SystemBcat, fs::ResultInvalidArgument());
+        const fs::SaveDataId save_id = attribute.system_save_data_id;
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+
+        const Paths paths(save_id);
+        fs::Path save_path;
+        R_TRY(MakePath(std::addressof(save_path), paths.save));
+
+        fs::DirectoryEntryType type;
+        R_TRY_CATCH(fs->GetEntryType(std::addressof(type), save_path)) {
+            R_CONVERT(fs::ResultPathNotFound, fs::ResultTargetNotFound())
+        } R_END_TRY_CATCH;
+        R_UNLESS(type == fs::DirectoryEntryType_Directory, fs::ResultTargetNotFound());
+
+        auto subdir_fs = std::make_unique<fssystem::SubDirectoryFileSystem>(std::move(fs));
+        R_UNLESS(subdir_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        R_TRY(subdir_fs->Initialize(save_path));
+
+        auto save_fs = fssystem::AllocateShared<fssystem::DirectorySaveDataFileSystem>(std::move(subdir_fs));
+        R_UNLESS(save_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+
+        /* System saves are journaled: writes become visible to the next mount only after Commit. */
+        R_TRY(save_fs->Initialize(true, false, true));
+
+        *out = std::move(save_fs);
+        R_SUCCEED();
+    }
+
+    Result DeleteSaveData(fs::SaveDataSpaceId space_id, fs::SaveDataId save_id) {
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+
+        const Paths paths(save_id);
+        fs::Path save_path, meta_path;
+        R_TRY(MakePath(std::addressof(save_path), paths.save));
+        R_TRY(MakePath(std::addressof(meta_path), paths.meta_dir));
+
+        R_TRY_CATCH(fs->DeleteDirectoryRecursively(save_path)) {
+            R_CONVERT(fs::ResultPathNotFound, fs::ResultTargetNotFound())
+        } R_END_TRY_CATCH;
+
+        R_TRY_CATCH(fs->DeleteDirectoryRecursively(meta_path)) {
+            R_CATCH(fs::ResultPathNotFound) { /* Already gone. */ }
+        } R_END_TRY_CATCH;
+
+        R_SUCCEED();
+    }
+
+    Result ReadSaveDataExtraData(fs::SaveDataExtraData *out, util::optional<fs::SaveDataSpaceId> space_id, fs::SaveDataId save_id) {
+        if (space_id.has_value()) {
+            std::shared_ptr<fs::fsa::IFileSystem> fs;
+            R_TRY(OpenSpaceFileSystem(std::addressof(fs), *space_id));
+            R_RETURN(ReadExtraData(out, fs.get(), save_id));
+        }
+
+        for (const auto candidate : SearchOrder) {
+            std::shared_ptr<fs::fsa::IFileSystem> fs;
+            if (OpenSpaceFileSystem(std::addressof(fs), candidate).IsFailure()) {
+                continue;
+            }
+            if (R_SUCCEEDED(ReadExtraData(out, fs.get(), save_id))) {
+                R_SUCCEED();
+            }
+        }
+        R_THROW(fs::ResultTargetNotFound());
+    }
+
+    Result WriteSaveDataExtraData(fs::SaveDataSpaceId space_id, fs::SaveDataId save_id, const fs::SaveDataExtraData &extra_data) {
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+        R_RETURN(WriteExtraData(fs.get(), save_id, extra_data));
+    }
+
+}
