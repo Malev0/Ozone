@@ -42,29 +42,97 @@ namespace ams::kern::board::qemu::virt::smc {
 
     }
 
+    namespace {
+
+        /* Values reported for configuration items: a retail console with no development features. */
+        bool GetConfigValue(u64 *out, u64 item) {
+            switch (item) {
+                case static_cast<u64>(ConfigItem::ExosphereApiVersion):
+                    *out = (static_cast<u64>(ATMOSPHERE_RELEASE_VERSION_MAJOR & 0xFF) << 56) |
+                           (static_cast<u64>(ATMOSPHERE_RELEASE_VERSION_MINOR & 0xFF) << 48) |
+                           (static_cast<u64>(ATMOSPHERE_RELEASE_VERSION_MICRO & 0xFF) << 40) |
+                           (static_cast<u64>(13)                                      << 32) |
+                           (static_cast<u64>(GetTargetFirmware())                     <<  0);
+                    return true;
+                case static_cast<u64>(ConfigItem::ExosphereSupportedHosVersion):
+                    *out = GetTargetFirmware();
+                    return true;
+                case static_cast<u64>(ConfigItem::IsRetail):
+                    *out = 1;
+                    return true;
+                case static_cast<u64>(ConfigItem::DisableProgramVerification):
+                case static_cast<u64>(ConfigItem::DramId):
+                case static_cast<u64>(ConfigItem::SecurityEngineIrqNumber):
+                case static_cast<u64>(ConfigItem::Version):
+                case static_cast<u64>(ConfigItem::HardwareType):
+                case static_cast<u64>(ConfigItem::IsRecoveryBoot):
+                case static_cast<u64>(ConfigItem::DeviceId):
+                case static_cast<u64>(ConfigItem::BootReason):
+                case static_cast<u64>(ConfigItem::MemoryMode):
+                case static_cast<u64>(ConfigItem::IsDebugMode):
+                case static_cast<u64>(ConfigItem::KernelConfiguration):
+                case static_cast<u64>(ConfigItem::IsChargerHiZModeEnabled):
+                case static_cast<u64>(ConfigItem::IsQuest):
+                case static_cast<u64>(ConfigItem::RegulatorType):
+                case static_cast<u64>(ConfigItem::DeviceUniqueKeyGeneration):
+                case 21: /* Ounce: IsDevelopmentFunctionEnabled. */
+                case static_cast<u64>(ConfigItem::ExosphereNeedsReboot):
+                case static_cast<u64>(ConfigItem::ExosphereNeedsShutdown):
+                case static_cast<u64>(ConfigItem::ExosphereGitCommitHash):
+                case static_cast<u64>(ConfigItem::ExosphereHasRcmBugPatch):
+                case static_cast<u64>(ConfigItem::ExosphereBlankProdInfo):
+                case static_cast<u64>(ConfigItem::ExosphereAllowCalWrites):
+                case static_cast<u64>(ConfigItem::ExosphereEmummcType):
+                case static_cast<u64>(ConfigItem::ExospherePayloadAddress):
+                case static_cast<u64>(ConfigItem::ExosphereLogConfiguration):
+                case static_cast<u64>(ConfigItem::ExosphereForceEnableUsb30):
+                    *out = 0;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+    }
+
     void CallSecureMonitorFromUser(ams::svc::lp64::SecureMonitorArguments *args) {
-        MESOSPHERE_LOG("Received SMC [%p %p %p %p %p %p %p %p] from %s\n", reinterpret_cast<void *>(args->r[0]), reinterpret_cast<void *>(args->r[1]), reinterpret_cast<void *>(args->r[2]), reinterpret_cast<void *>(args->r[3]), reinterpret_cast<void *>(args->r[4]), reinterpret_cast<void *>(args->r[5]), reinterpret_cast<void *>(args->r[6]), reinterpret_cast<void *>(args->r[7]), GetCurrentProcess().GetName());
+        MESOSPHERE_LOG("Received SMC [%p %p %p %p] from %s\n", reinterpret_cast<void *>(args->r[0]), reinterpret_cast<void *>(args->r[1]), reinterpret_cast<void *>(args->r[2]), reinterpret_cast<void *>(args->r[3]), GetCurrentProcess().GetName());
 
         switch (args->r[0]) {
             case UserFunctionId_GetConfig:
                 {
-                    switch (static_cast<ConfigItem>(args->r[1])) {
-                        case ConfigItem::ExosphereApiVersion:
-                            args->r[1] = (static_cast<u64>(ATMOSPHERE_RELEASE_VERSION_MAJOR & 0xFF) << 56) |
-                                         (static_cast<u64>(ATMOSPHERE_RELEASE_VERSION_MINOR & 0xFF) << 48) |
-                                         (static_cast<u64>(ATMOSPHERE_RELEASE_VERSION_MICRO & 0xFF) << 40) |
-                                         (static_cast<u64>(13)                                      << 32) |
-                                         (static_cast<u64>(GetTargetFirmware())                     <<  0);
-                            break;
-                        default:
-                            MESOSPHERE_PANIC("Unhandled GetConfig\n");
+                    u64 value = 0;
+                    if (GetConfigValue(std::addressof(value), args->r[1])) {
+                        args->r[1] = value;
+                        args->r[0] = static_cast<u64>(SmcResult::Success);
+                    } else {
+                        MESOSPHERE_LOG("SMC GetConfig: unknown item %lu, returning NotImplemented\n", args->r[1]);
+                        args->r[0] = static_cast<u64>(SmcResult::NotImplemented);
                     }
-
+                }
+                break;
+            case UserFunctionId_SetConfig:
+                MESOSPHERE_LOG("SMC SetConfig: item %lu = %p (ignored)\n", args->r[1], reinterpret_cast<void *>(args->r[3]));
+                args->r[0] = static_cast<u64>(SmcResult::Success);
+                break;
+            case UserFunctionId_GenerateRandomBytes:
+                {
+                    const size_t size = args->r[1];
+                    if (size > sizeof(u64) * 7) {
+                        args->r[0] = static_cast<u64>(SmcResult::InvalidArgument);
+                        break;
+                    }
+                    u64 random[7];
+                    KSystemControl::GenerateRandom(random, util::size(random));
+                    std::memcpy(std::addressof(args->r[1]), random, size);
                     args->r[0] = static_cast<u64>(SmcResult::Success);
                 }
                 break;
             default:
-                MESOSPHERE_PANIC("Unhandled SMC [%p %p %p %p %p %p %p %p]", reinterpret_cast<void *>(args->r[0]), reinterpret_cast<void *>(args->r[1]), reinterpret_cast<void *>(args->r[2]), reinterpret_cast<void *>(args->r[3]), reinterpret_cast<void *>(args->r[4]), reinterpret_cast<void *>(args->r[5]), reinterpret_cast<void *>(args->r[6]), reinterpret_cast<void *>(args->r[7]));
+                /* Every other user function needs Switch 2 keys, which this system does not have. */
+                MESOSPHERE_LOG("SMC %p: needs keys, returning NotImplemented\n", reinterpret_cast<void *>(args->r[0]));
+                args->r[0] = static_cast<u64>(SmcResult::NotImplemented);
+                break;
         }
     }
 

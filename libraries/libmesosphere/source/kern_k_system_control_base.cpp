@@ -351,12 +351,52 @@ namespace ams::kern {
         KSystemControlBase::ReseedRandomGeneratorInternal();
     }
 
+    namespace {
+
+        /* State for the default board's pre-initialization generator. */
+        constinit u64 s_uninitialized_mix_state = 0;
+
+        ALWAYS_INLINE u64 SplitMix64(u64 &state) {
+            u64 z = (state += 0x9E3779B97F4A7C15ul);
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ul;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBul;
+            return z ^ (z >> 31);
+        }
+
+        #if defined(ATMOSPHERE_ARCH_ARM64)
+        ALWAYS_INLINE bool TryReadHardwareRandom(u64 *out) {
+            /* FEAT_RNG: ID_AA64ISAR0_EL1.RNDR, bits [63:60]. */
+            u64 isar0;
+            __asm__ __volatile__("mrs %0, id_aa64isar0_el1" : "=r"(isar0));
+            if (((isar0 >> 60) & 0xF) == 0) {
+                return false;
+            }
+
+            u64 value, ok;
+            __asm__ __volatile__("mrs %0, s3_3_c2_c4_0\n" /* rndr */
+                                 "cset %1, ne" : "=r"(value), "=r"(ok) :: "cc");
+            *out = value;
+            return ok != 0;
+        }
+        #endif
+
+    }
+
     void KSystemControlBase::GenerateRandomBytesForUninitialized(void *dst, size_t size) {
-        /* The default board has no secure monitor; fall back to the hardware timer. */
+        /* The default board has no secure monitor. Raw timer reads are too regular under emulation */
+        /* (retry loops such as KInitialPageAllocator::Allocate can cycle forever), so mix every    */
+        /* draw through SplitMix64 with state that advances per call, and prefer FEAT_RNG if present. */
         u8 *dst_8 = static_cast<u8 *>(dst);
         for (size_t offset = 0; offset < size; offset += sizeof(u64)) {
-            const u64 tick = KHardwareTimer::GetTick();
-            std::memcpy(dst_8 + offset, std::addressof(tick), std::min(sizeof(tick), size - offset));
+            u64 entropy = KHardwareTimer::GetTick();
+            #if defined(ATMOSPHERE_ARCH_ARM64)
+            if (u64 hw; TryReadHardwareRandom(std::addressof(hw))) {
+                entropy ^= hw;
+            }
+            #endif
+            s_uninitialized_mix_state ^= entropy;
+            const u64 value = SplitMix64(s_uninitialized_mix_state);
+            std::memcpy(dst_8 + offset, std::addressof(value), std::min(sizeof(value), size - offset));
         }
     }
 

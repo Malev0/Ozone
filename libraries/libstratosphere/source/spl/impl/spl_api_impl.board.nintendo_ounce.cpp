@@ -100,4 +100,169 @@ namespace ams::spl::impl {
         R_SUCCEED();
     }
 
+    /* ------------------------------------------------------------------------------------------ */
+    /* Emulator backend: there are no Switch 2 keys, so every key operation reports that the     */
+    /* secure monitor does not support it, and names itself in the kernel debug log. Key-slot     */
+    /* bookkeeping and the boot reason are plain state and are implemented.                        */
+    /* ------------------------------------------------------------------------------------------ */
+
+    namespace {
+
+        void LogUnsupported(const char *name) {
+            char msg[0x80];
+            const int len = util::TSNPrintf(msg, sizeof(msg), "[spl] %s: no keys on this system, returning SecureMonitorNotSupported\n", name);
+            svc::OutputDebugString(msg, len);
+        }
+
+        constexpr inline s32 KeySlotCount = 6;
+        constinit bool g_key_slot_used[KeySlotCount] = {};
+        constinit os::SdkMutex g_key_slot_lock;
+        constinit util::TypedStorage<os::SystemEvent> g_key_slot_available_event = {};
+        constinit bool g_key_slot_event_initialized = false;
+
+        constinit bool g_boot_reason_set = false;
+        constinit BootReasonValue g_boot_reason = {};
+
+    }
+    Result ModularExponentiate(void *, size_t, const void *, size_t, const void *, size_t, const void *, size_t) {
+        LogUnsupported("ModularExponentiate");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result GenerateAesKek(AccessKey *, const KeySource &, u32, u32) {
+        LogUnsupported("GenerateAesKek");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result LoadAesKey(s32, const AccessKey &, const KeySource &) {
+        LogUnsupported("LoadAesKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result GenerateAesKey(AesKey *, const AccessKey &, const KeySource &) {
+        LogUnsupported("GenerateAesKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result DecryptAesKey(AesKey *, const KeySource &, u32, u32) {
+        LogUnsupported("DecryptAesKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result ComputeCtr(void *, size_t, s32, const void *, size_t, const IvCtr &) {
+        LogUnsupported("ComputeCtr");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result ComputeCmac(Cmac *, s32, const void *, size_t) {
+        LogUnsupported("ComputeCmac");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result DecryptDeviceUniqueData(void *, size_t, const void *, size_t, const AccessKey &, const KeySource &, u32) {
+        LogUnsupported("DecryptDeviceUniqueData");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result DecryptAndStoreSslClientCertKey(const void *, size_t, const AccessKey &, const KeySource &) {
+        LogUnsupported("DecryptAndStoreSslClientCertKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result ModularExponentiateWithSslClientCertKey(void *, size_t, const void *, size_t, const void *, size_t) {
+        LogUnsupported("ModularExponentiateWithSslClientCertKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result LoadEsDeviceKey(const void *, size_t, const AccessKey &, const KeySource &, u32) {
+        LogUnsupported("LoadEsDeviceKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result PrepareEsTitleKey(AccessKey *, const void *, size_t, const void *, size_t, const void *, size_t, u32) {
+        LogUnsupported("PrepareEsTitleKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result PrepareCommonEsTitleKey(AccessKey *, const KeySource &, u32) {
+        LogUnsupported("PrepareCommonEsTitleKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result DecryptAndStoreDrmDeviceCertKey(const void *, size_t, const AccessKey &, const KeySource &) {
+        LogUnsupported("DecryptAndStoreDrmDeviceCertKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result ModularExponentiateWithDrmDeviceCertKey(void *, size_t, const void *, size_t, const void *, size_t) {
+        LogUnsupported("ModularExponentiateWithDrmDeviceCertKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result PrepareEsArchiveKey(AccessKey *, const void *, size_t, const void *, size_t, const void *, size_t, u32) {
+        LogUnsupported("PrepareEsArchiveKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result LoadPreparedAesKey(s32, const AccessKey &) {
+        LogUnsupported("LoadPreparedAesKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result PrepareEsUnknown2Key(AccessKey *, const void *, size_t, const void *, size_t, const void *, size_t, u32) {
+        LogUnsupported("PrepareEsUnknown2Key");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result DecryptAndStoreGcKey(const void *, size_t, const AccessKey &, const KeySource &, u32) {
+        LogUnsupported("DecryptAndStoreGcKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result DecryptGcMessage(u32 *, void *, size_t, const void *, size_t, const void *, size_t, const void *, size_t) {
+        LogUnsupported("DecryptGcMessage");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result GenerateSpecificAesKey(AesKey *, const KeySource &, u32, u32) {
+        LogUnsupported("GenerateSpecificAesKey");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result GetPackage2Hash(void *, const size_t) {
+        LogUnsupported("GetPackage2Hash");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result ReencryptDeviceUniqueData(void *, size_t, const void *, size_t, const AccessKey &, const KeySource &, const AccessKey &, const KeySource &, u32) {
+        LogUnsupported("ReencryptDeviceUniqueData");
+        R_THROW(spl::ResultSecureMonitorNotSupported());
+    }
+    Result AllocateAesKeySlot(s32 *out_keyslot) {
+        std::scoped_lock lk(g_key_slot_lock);
+        for (s32 i = 0; i < KeySlotCount; ++i) {
+            if (!g_key_slot_used[i]) {
+                g_key_slot_used[i] = true;
+                *out_keyslot = i;
+                R_SUCCEED();
+            }
+        }
+        R_THROW(spl::ResultNoAvailableKeySlot());
+    }
+
+    Result DeallocateAesKeySlot(s32 keyslot) {
+        std::scoped_lock lk(g_key_slot_lock);
+        R_UNLESS(0 <= keyslot && keyslot < KeySlotCount && g_key_slot_used[keyslot], spl::ResultInvalidKeySlot());
+        g_key_slot_used[keyslot] = false;
+        GetAesKeySlotAvailableEvent()->Signal();
+        R_SUCCEED();
+    }
+
+    Result TestAesKeySlot(s32 *out_index, bool *out_virtual, s32 keyslot) {
+        std::scoped_lock lk(g_key_slot_lock);
+        R_UNLESS(0 <= keyslot && keyslot < KeySlotCount && g_key_slot_used[keyslot], spl::ResultInvalidKeySlot());
+        *out_index   = keyslot;
+        *out_virtual = false;
+        R_SUCCEED();
+    }
+
+    os::SystemEvent *GetAesKeySlotAvailableEvent() {
+        if (!g_key_slot_event_initialized) {
+            util::ConstructAt(g_key_slot_available_event, os::EventClearMode_AutoClear, true);
+            g_key_slot_event_initialized = true;
+        }
+        return util::GetPointer(g_key_slot_available_event);
+    }
+
+    Result SetBootReason(BootReasonValue boot_reason) {
+        R_UNLESS(!g_boot_reason_set, spl::ResultBootReasonAlreadyInitialized());
+        g_boot_reason     = boot_reason;
+        g_boot_reason_set = true;
+        R_SUCCEED();
+    }
+
+    Result GetBootReason(BootReasonValue *out) {
+        R_UNLESS(g_boot_reason_set, spl::ResultBootReasonNotInitialized());
+        *out = g_boot_reason;
+        R_SUCCEED();
+    }
+
 }
