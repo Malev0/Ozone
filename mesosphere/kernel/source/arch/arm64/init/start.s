@@ -373,7 +373,11 @@ _ZN3ams4kern4init16JumpFromEL2ToEL1Ev:
 2:
     /* HCR_EL2: */
     /*  - RW = 1 (el1 is aarch64) */
-    mov x0, #0x80000000
+    /*  - APK = 1, API = 1: the Switch 2 firmware (Cortex-A78C) uses pointer authentication; */
+    /*    without these, PAC instructions and key-register accesses at EL0/EL1 trap to EL2,  */
+    /*    which has no vectors here.                                                          */
+    mov  x0, #0x80000000
+    movk x0, #0x300, lsl #32
     msr hcr_el2, x0
 
     /* SCTLR_EL1: */

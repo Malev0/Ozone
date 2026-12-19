@@ -52,6 +52,13 @@ namespace ams::kern {
             /* Insert blocks into the tree. */
             MESOSPHERE_INIT_ABORT_UNLESS(KMemoryLayout::GetPhysicalMemoryRegionTree().Insert(GetInteger(physical_memory_base_address), intended_memory_size,  KMemoryRegionType_Dram));
             MESOSPHERE_INIT_ABORT_UNLESS(KMemoryLayout::GetPhysicalMemoryRegionTree().Insert(GetInteger(physical_memory_base_address), ReservedEarlyDramSize, KMemoryRegionType_DramReservedEarly));
+
+            /* Reserve the firmware carveout window below the kernel. It stays out of the pools, */
+            /* and user processes may map it with static (normal-memory) io capabilities.         */
+            const KPhysicalAddress carveout_start = physical_memory_base_address + ReservedEarlyDramSize;
+            if (carveout_start < FirmwareCarveoutEndAddress) {
+                MESOSPHERE_INIT_ABORT_UNLESS(KMemoryLayout::GetPhysicalMemoryRegionTree().Insert(GetInteger(carveout_start), FirmwareCarveoutEndAddress - carveout_start, KMemoryRegionType_DramReservedBase));
+            }
         }
 
         void SetupPoolPartitionMemoryRegions() {

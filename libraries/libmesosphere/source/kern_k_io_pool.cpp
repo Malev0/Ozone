@@ -33,6 +33,10 @@ namespace ams::kern {
 
             #include "board/nintendo/nx/kern_k_io_pool.board.nintendo_nx.inc"
 
+        #elif defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+
+            #include "board/qemu/virt/kern_k_io_pool.board.qemu_virt.inc"
+
         #elif defined(AMS_SVC_IO_POOL_NOT_SUPPORTED)
 
             #include "kern_k_io_pool.unsupported.inc"

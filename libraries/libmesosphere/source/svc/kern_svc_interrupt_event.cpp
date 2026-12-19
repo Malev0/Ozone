@@ -37,6 +37,10 @@ namespace ams::kern::svc {
 
             /* Check whether the interrupt is allowed. */
             auto &process = GetCurrentProcess();
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            /* Research emulator: name the interrupt a driver could not get. */
+            ON_RESULT_FAILURE { MESOSPHERE_LOG("CreateInterruptEvent(irq %d, type %d) failed for %s\n", interrupt_id, static_cast<int>(type), process.GetName()); };
+            #endif
             R_UNLESS(process.IsPermittedInterrupt(interrupt_id), svc::ResultNotFound());
 
             /* Get the current handle table. */

@@ -27,6 +27,17 @@
 
     }
 
+#elif defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+
+    /* The research emulator's kernel stands in for the Switch 2 (Ounce) kernel. */
+    #include <vapours/svc/board/nintendo/ounce/svc_io_pool_type.hpp>
+    namespace ams::svc {
+
+        using IoPoolType = ::ams::svc::board::nintendo::ounce::IoPoolType;
+        using enum ::ams::svc::board::nintendo::ounce::IoPoolType;
+
+    }
+
 #else
 
     #define AMS_SVC_IO_POOL_NOT_SUPPORTED

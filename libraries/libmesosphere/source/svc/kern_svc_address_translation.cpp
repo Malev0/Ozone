@@ -45,6 +45,11 @@ namespace ams::kern::svc {
             /* Get reference to page table. */
             auto &pt = GetCurrentProcess().GetPageTable();
 
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            /* Research emulator: name the device range a driver could not find. */
+            ON_RESULT_FAILURE { MESOSPHERE_LOG("QueryMemoryMapping(phys %016lx, size %lx) failed for %s\n", phys_addr, size, GetCurrentProcess().GetName()); };
+            #endif
+
             /* Check whether the address is aligned. */
             const bool aligned = util::IsAligned(phys_addr, PageSize);
 

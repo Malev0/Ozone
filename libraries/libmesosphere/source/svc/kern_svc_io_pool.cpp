@@ -50,6 +50,11 @@ namespace ams::kern::svc {
 
         Result CreateIoPool(ams::svc::Handle *out, ams::svc::IoPoolType pool_type) {
             if constexpr (IsIoPoolApiSupported) {
+                #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+                /* Research emulator: the Switch 2's pool types are only partly known. */
+                MESOSPHERE_LOG("CreateIoPool(type %u) for %s\n", static_cast<u32>(pool_type), GetCurrentProcess().GetName());
+                #endif
+
                 /* Validate that we're allowed to create a pool for the given type. */
                 R_UNLESS(KIoPool::IsValidIoPoolType(pool_type), svc::ResultNotFound());
 
@@ -72,12 +77,20 @@ namespace ams::kern::svc {
                 R_SUCCEED();
             } else {
                 MESOSPHERE_UNUSED(out, pool_type);
+                #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+                MESOSPHERE_LOG("CreateIoPool(type %u) unsupported, for %s\n", static_cast<u32>(pool_type), GetCurrentProcess().GetName());
+                #endif
                 R_THROW(svc::ResultNotImplemented());
             }
         }
 
         Result CreateIoRegion(ams::svc::Handle *out, ams::svc::Handle io_pool_handle, uint64_t phys_addr, size_t size, ams::svc::MemoryMapping mapping, ams::svc::MemoryPermission perm) {
             if constexpr (IsIoPoolApiSupported) {
+                #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+                /* Research emulator: the io pool extents are provisional, so record every request. */
+                MESOSPHERE_LOG("CreateIoRegion(phys %016lx, size %lx, mapping %u, perm %u) for %s\n", phys_addr, size, static_cast<u32>(mapping), static_cast<u32>(perm), GetCurrentProcess().GetName());
+                #endif
+
                 /* Validate the address/size. */
                 R_UNLESS(size > 0,                             svc::ResultInvalidSize());
                 R_UNLESS(util::IsAligned(size,      PageSize), svc::ResultInvalidSize());
@@ -114,6 +127,9 @@ namespace ams::kern::svc {
                 R_SUCCEED();
             } else {
                 MESOSPHERE_UNUSED(out, io_pool_handle, phys_addr, size, mapping, perm);
+                #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+                MESOSPHERE_LOG("CreateIoRegion(phys %016lx, size %lx, mapping %u, perm %u) unsupported, for %s\n", phys_addr, size, static_cast<u32>(mapping), static_cast<u32>(perm), GetCurrentProcess().GetName());
+                #endif
                 R_THROW(svc::ResultNotImplemented());
             }
         }

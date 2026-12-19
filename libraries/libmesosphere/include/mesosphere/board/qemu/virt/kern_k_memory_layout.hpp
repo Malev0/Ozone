@@ -19,7 +19,15 @@
 
 namespace ams::kern {
 
-    constexpr inline KPhysicalAddress MainMemoryAddress = 0x40000000;
+    /* The research emulator runs QEMU virt with its T239 address map (t239-memmap=on): */
+    /* DRAM starts at 0x80000000, as on Tegra, and everything below it is device space. */
+    constexpr inline KPhysicalAddress MainMemoryAddress = 0x80000000;
+
+    /* DRAM the firmware maps statically (host1x at 0x80c00000, nvkernel at            */
+    /* 0x82000000-0x83400000, from the modules' kernel capabilities). QEMU loads the    */
+    /* kernel at its end. The console's real carveout layout is not known; this window  */
+    /* only has to hold the ranges the firmware declares.                               */
+    constexpr inline KPhysicalAddress FirmwareCarveoutEndAddress = 0x84000000;
 
     constexpr inline size_t MainMemorySize    = 4_GB;
     constexpr inline size_t MainMemorySizeMax = 8_GB;
