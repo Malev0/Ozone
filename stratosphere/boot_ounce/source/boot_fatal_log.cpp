@@ -61,7 +61,29 @@ namespace ams::boot::fatal_log {
 
     }
 
+    namespace {
+
+        /* After the boot settles, ask the debug kernel for every thread's state and call */
+        /* stack, so threads stuck waiting on a service or device show where they wait.    */
+        constexpr TimeSpan ThreadDumpDelay = TimeSpan::FromSeconds(15);
+
+        alignas(os::ThreadStackAlignment) constinit u8 g_dump_thread_stack[0x2000];
+        constinit os::ThreadType g_dump_thread;
+
+        void DumpThreadsAfterDelay(void *) {
+            os::SleepThread(ThreadDumpDelay);
+            svc::KernelDebug(svc::KernelDebugType_Thread, static_cast<u64>(-1), 0, 0);
+            svc::KernelDebug(svc::KernelDebugType_ThreadCallStack, static_cast<u64>(-1), 0, 0);
+            svc::KernelDebug(svc::KernelDebugType_Handle, static_cast<u64>(-1), 0, 0);
+            svc::KernelDebug(svc::KernelDebugType_Port, static_cast<u64>(-1), 0, 0);
+        }
+
+    }
+
     Result Register() {
+        R_TRY(os::CreateThread(std::addressof(g_dump_thread), DumpThreadsAfterDelay, nullptr, g_dump_thread_stack, sizeof(g_dump_thread_stack), os::LowestThreadPriority));
+        os::StartThread(std::addressof(g_dump_thread));
+
         R_RETURN(g_server_manager.RegisterObjectForServer(g_service.GetShared(), ServiceName, MaxSessions));
     }
 
