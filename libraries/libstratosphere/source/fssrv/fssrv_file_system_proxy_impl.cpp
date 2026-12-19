@@ -35,6 +35,24 @@ namespace ams::fssrv {
 
         /* TODO FS-REIMPL: each caller is a command not reimplemented yet. Log it, and fail the request */
         /* the way an unsupported operation fails, instead of aborting FS.                             */
+        /* The time the time service last gave FS (commands 600 and 611), with the tick it was set at, */
+        /* so FS can stamp file times between updates. */
+        constinit os::SdkMutex g_posix_time_mutex;
+        constinit s64 g_posix_time_base       = 0;
+        constinit s64 g_posix_time_base_tick  = 0;
+        constinit s32 g_posix_time_difference = 0;
+        constinit bool g_posix_time_is_set    = false;
+
+        constinit bool g_error_context_service_ready = false;
+
+        void SetPosixTimeBase(s64 posix_time, s32 time_difference) {
+            std::scoped_lock lk(g_posix_time_mutex);
+            g_posix_time_base       = posix_time;
+            g_posix_time_base_tick  = os::GetSystemTick().GetInt64Value();
+            g_posix_time_difference = time_difference;
+            g_posix_time_is_set     = true;
+        }
+
         Result NotImplementedForEmulator(const char *name) {
             char buf[0x80];
             const int len = util::TSNPrintf(buf, sizeof(buf), "[fs] %s is not implemented\n", name);
@@ -390,7 +408,9 @@ namespace ams::fssrv {
     /* ... */
 
     Result FileSystemProxyImpl::SetCurrentPosixTime(s64 posix_time) {
-        R_RETURN(NotImplementedForEmulator("SetCurrentPosixTime"));
+        /* TODO: check the caller's SetTime permission once GetProgramInfo is implemented. */
+        SetPosixTimeBase(posix_time, 0);
+        R_SUCCEED();
     }
 
     /* ... */
@@ -424,7 +444,25 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::SetCurrentPosixTimeWithTimeDifference(s64 posix_time, s32 time_difference) {
-        R_RETURN(NotImplementedForEmulator("SetCurrentPosixTimeWithTimeDifference"));
+        /* TODO: check the caller's SetTime permission once GetProgramInfo is implemented. */
+        SetPosixTimeBase(posix_time, time_difference);
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::NotifyErrorContextServiceReady() {
+        /* Command 1400 [15.0.0+]: the error context service (ectx, hosted by glue) is up, so FS can */
+        /* attach error contexts to its error reports from now on. FS sends none yet.                */
+        /* TODO: check the caller's NotifyErrorContextServiceReady permission (GetProgramInfo).      */
+        g_error_context_service_ready = true;
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::GetFsVariant(ams::sf::Out<u8> out) {
+        /* Command 1021 [23.0.0+]. Clients read one byte. The meaning of the values is not known  */
+        /* yet; Switch 1 ships two FS builds (with and without exFAT) and the Switch 2 FS this     */
+        /* reimplements is the exFAT build ("fs.exfat"), so this reports 1. Provisional.          */
+        *out = 1;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::GetFreeSpaceSizeForSaveData(ams::sf::Out<s64> out, u8 space_id) {

@@ -189,41 +189,146 @@ namespace ams::bpmpmr {
         R_SUCCEED();
     }
 
-    /* bpmpmr:i. Each command is [u8 address][u8 dir (0 write, 1 read)][u8 len][u8 data[len] for writes]. */
-    /* No device behind it yet: writes are logged, reads return zeros, packed in order into the output.   */
+    namespace {
+
+        /* The BPMP-owned I2C controller (device tree i2c@31a0000, nintendo,driver = "bpmpmrq"). On the */
+        /* console the BPMP firmware drives it on bpmpmr's behalf; here bpmpmr drives it directly, in   */
+        /* the Tegra packet mode, polled.                                                               */
+        constexpr dd::PhysicalAddress BpmpI2cPhysicalAddress = 0x031a0000;
+        constexpr size_t BpmpI2cSize = 0x1000;
+
+        constexpr u32 RegCnfg                 = 0x000;
+        constexpr u32 RegTxPacketFifo         = 0x050;
+        constexpr u32 RegRxFifo               = 0x054;
+        constexpr u32 RegPacketTransferStatus = 0x058;
+        constexpr u32 RegInterruptStatus      = 0x068;
+        constexpr u32 RegMstFifoControl       = 0x0b4;
+
+        constexpr u32 CnfgPacketModeEnable = (1u << 10);
+        constexpr u32 CnfgNewMasterFsm     = (1u << 11);
+        constexpr u32 PacketTransferComplete = (1u << 24);
+        constexpr u32 InterruptNoAck            = (1u << 3);
+        constexpr u32 InterruptArbitrationLost  = (1u << 2);
+        constexpr u32 HeaderProtocolI2c = (1u << 4);
+        constexpr u32 HeaderRead        = (1u << 19);
+        constexpr u32 HeaderRepeatStart = (1u << 16);
+
+        constinit uintptr_t g_i2c_base = 0;
+        constinit os::SdkMutex g_i2c_mutex;
+        constinit u32 g_packet_id = 0;
+
+        ALWAYS_INLINE u32 ReadReg(u32 offset) { return *reinterpret_cast<volatile u32 *>(g_i2c_base + offset); }
+        ALWAYS_INLINE void WriteReg(u32 offset, u32 value) { *reinterpret_cast<volatile u32 *>(g_i2c_base + offset) = value; }
+
+        bool EnsureController() {
+            if (g_i2c_base == 0) {
+                g_i2c_base = dd::QueryIoMapping(BpmpI2cPhysicalAddress, BpmpI2cSize);
+                if (g_i2c_base == 0) {
+                    Log("[bpmpmr:i] the BPMP I2C controller is not mapped\n");
+                    return false;
+                }
+                WriteReg(RegCnfg, CnfgPacketModeEnable | CnfgNewMasterFsm);
+                WriteReg(RegMstFifoControl, 3);
+                WriteReg(RegInterruptStatus, 0xFFFFFFFF);
+            }
+            return true;
+        }
+
+        /* One packet: a write of data[0..len) or a read into data[0..len). */
+        Result Transfer(u8 address, bool read, bool repeat_start, u8 *data, size_t len) {
+            WriteReg(RegInterruptStatus, 0xFFFFFFFF);
+            const u32 packet_id = (g_packet_id++) & 0xFF;
+            WriteReg(RegTxPacketFifo, (packet_id << 16) | HeaderProtocolI2c);
+            WriteReg(RegTxPacketFifo, static_cast<u32>(len - 1) & 0xFFF);
+            WriteReg(RegTxPacketFifo, (static_cast<u32>(address) << 1) | (read ? HeaderRead : 0) | (repeat_start ? HeaderRepeatStart : 0));
+            if (!read) {
+                for (size_t i = 0; i < len; i += 4) {
+                    u32 word = 0;
+                    for (size_t j = 0; j < 4 && i + j < len; ++j) {
+                        word |= static_cast<u32>(data[i + j]) << (8 * j);
+                    }
+                    WriteReg(RegTxPacketFifo, word);
+                }
+            }
+
+            /* Wait for completion or an error. */
+            for (int i = 0; i < 10000; ++i) {
+                const u32 status = ReadReg(RegInterruptStatus);
+                R_UNLESS((status & InterruptNoAck) == 0,           i2c::ResultNoAck());
+                R_UNLESS((status & InterruptArbitrationLost) == 0, i2c::ResultBusBusy());
+                if (ReadReg(RegPacketTransferStatus) & PacketTransferComplete) {
+                    break;
+                }
+                os::SleepThread(TimeSpan::FromMicroSeconds(10));
+            }
+
+            if (read) {
+                for (size_t i = 0; i < len; i += 4) {
+                    const u32 word = ReadReg(RegRxFifo);
+                    for (size_t j = 0; j < 4 && i + j < len; ++j) {
+                        data[i + j] = static_cast<u8>(word >> (8 * j));
+                    }
+                }
+            }
+            R_SUCCEED();
+        }
+
+    }
+
+    /* bpmpmr:i command 0. The input is a batch of commands, each [u8 address][u8 dir (0 write,   */
+    /* 1 read)][u8 len][u8 data[len] for writes]; read data is packed in order into the output.    */
+    /* A write followed by a read of the same device is one transaction with a repeated start      */
+    /* (a register read).                                                                          */
     Result I2cService::ExecuteI2cCommands(const sf::OutAutoSelectBuffer &out, const sf::InPointerBuffer &commands) {
         const u8 *cmd = commands.GetPointer();
         const size_t cmd_size = commands.GetSize();
         u8 *dst = out.GetPointer();
         const size_t dst_size = out.GetSize();
         size_t out_pos = 0;
+        std::memset(dst, 0, dst_size);
+
+        std::scoped_lock lk(g_i2c_mutex);
+        R_UNLESS(EnsureController(), i2c::ResultBusBusy());
+
+        Result result = ResultSuccess();
+        size_t pos = 0;
+        while (pos + 3 <= cmd_size && R_SUCCEEDED(result)) {
+            const u8 address = cmd[pos + 0];
+            const u8 dir     = cmd[pos + 1];
+            const u8 n       = cmd[pos + 2];
+            pos += 3;
+            if (dir == 0) {
+                if (pos + n > cmd_size || n == 0) {
+                    break;
+                }
+                u8 data[0x100];
+                std::memcpy(data, cmd + pos, n);
+                pos += n;
+                const bool next_is_read = pos + 3 <= cmd_size && cmd[pos] == address && cmd[pos + 1] == 1;
+                result = Transfer(address, false, next_is_read, data, n);
+            } else {
+                const size_t read_len = std::min<size_t>(n != 0 ? n : 1, dst_size - out_pos);
+                if (read_len == 0) {
+                    break;
+                }
+                result = Transfer(address, true, false, dst + out_pos, read_len);
+                out_pos += read_len;
+            }
+        }
 
         char line[0xC0];
-        int len = util::TSNPrintf(line, sizeof(line), "[bpmpmr:i] %zu bytes in, %zu out:", cmd_size, dst_size);
+        int len = util::TSNPrintf(line, sizeof(line), "[bpmpmr:i] %08x:", result.GetValue());
         for (size_t i = 0; i < cmd_size && len < static_cast<int>(sizeof(line)) - 4; ++i) {
             len += util::TSNPrintf(line + len, sizeof(line) - len, " %02x", cmd[i]);
         }
-        Log("%s\n", line);
-
-        size_t pos = 0;
-        while (pos + 3 <= cmd_size) {
-            const u8 dir = cmd[pos + 1];
-            const u8 n   = cmd[pos + 2];
-            pos += 3;
-            if (dir == 0) {
-                pos += n;
-            } else {
-                /* Reads carry their length in the third byte or, per SwitchBrew, 0: then read one byte. */
-                const size_t read_len = n != 0 ? n : 1;
-                for (size_t i = 0; i < read_len && out_pos < dst_size; ++i) {
-                    dst[out_pos++] = 0;
-                }
+        if (out_pos > 0) {
+            len += util::TSNPrintf(line + len, sizeof(line) - len, " ->");
+            for (size_t i = 0; i < out_pos && len < static_cast<int>(sizeof(line)) - 4; ++i) {
+                len += util::TSNPrintf(line + len, sizeof(line) - len, " %02x", dst[i]);
             }
         }
-        if (out_pos < dst_size) {
-            std::memset(dst + out_pos, 0, dst_size - out_pos);
-        }
-        R_SUCCEED();
+        Log("%s\n", line);
+        R_RETURN(result);
     }
 
     Result UnknownService::Placeholder() {

@@ -343,6 +343,15 @@ namespace ams::fs {
                 AMS_ABORT("TODO");
             }
 
+            Result GetFsVariant(ams::sf::Out<u8> out) {
+                AMS_UNUSED(out);
+                AMS_ABORT("TODO");
+            }
+
+            Result NotifyErrorContextServiceReady() {
+                AMS_ABORT("TODO");
+            }
+
             Result GetFreeSpaceSizeForSaveData(ams::sf::Out<s64> out, u8 space_id) {
                 AMS_ABORT("TODO");
             }

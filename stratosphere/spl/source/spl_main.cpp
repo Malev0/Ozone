@@ -47,6 +47,14 @@ namespace ams {
                 PortIndex_Ssl,
                 PortIndex_Es,
                 PortIndex_Manu,
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                /* Services added on Switch 2 (SwitchBrew, SPL services). */
+                PortIndex_Dauth,
+                PortIndex_Nv,
+                PortIndex_Gc,
+                PortIndex_Ldn,
+                PortIndex_Lrp,
+                #endif
                 PortIndex_Count,
             };
 
@@ -72,9 +80,29 @@ namespace ams {
             constexpr sm::ServiceName ManuServiceName = sm::ServiceName::Encode("spl:manu");
             constexpr size_t          ManuMaxSessions = 1; /* NOTE: Official is 1. */
 
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            /* Switch 2 services. Every spl service shares the general commands 0-5; the        */
+            /* service-specific ones (1000+, 3000, 5000, 6000+, 7000+, 8000+, 12000+) are not      */
+            /* implemented yet and show up as unknown commands in the log.                         */
+            constexpr struct {
+                PortIndex port;
+                sm::ServiceName name;
+                size_t max_sessions;
+            } OunceExtraServices[] = {
+                { PortIndex_Dauth, sm::ServiceName::Encode("spl:da"),  2 }, /* account (official: 1) */
+                { PortIndex_Nv,    sm::ServiceName::Encode("spl:nv"),  3 }, /* host1x, tsec */
+                { PortIndex_Gc,    sm::ServiceName::Encode("spl:gc"),  2 }, /* gc (official: 1) */
+                { PortIndex_Ldn,   sm::ServiceName::Encode("spl:ldn"), 2 }, /* ldn (official: 1) */
+                { PortIndex_Lrp,   sm::ServiceName::Encode("spl:lrp"), 2 }, /* lrp (official: 1) */
+            };
+            constexpr size_t OunceExtraMaxSessions = 2 + 3 + 2 + 2 + 2;
+            #else
+            constexpr size_t OunceExtraMaxSessions = 0;
+            #endif
+
             /* csrng, spl:, spl:mig, spl:ssl, spl:es, spl:fs, spl:manu. */
             /* TODO: Consider max sessions enforcement? */
-            constexpr size_t ModernMaxSessions = GeneralMaxSessions + CryptoMaxSessions + SslMaxSessions + EsMaxSessions + FsMaxSessions + ManuMaxSessions;
+            constexpr size_t ModernMaxSessions = GeneralMaxSessions + CryptoMaxSessions + SslMaxSessions + EsMaxSessions + FsMaxSessions + ManuMaxSessions + OunceExtraMaxSessions;
             constexpr size_t NumSessions = RandomMaxSessions + std::max(DeprecatedMaxSessions, ModernMaxSessions) + 1;
 
             class ServerManager final : public sf::hipc::ServerManager<PortIndex_Count, SplServerOptions, NumSessions> {
@@ -122,6 +150,21 @@ namespace ams {
                         #else
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::ICryptoInterface, spl::CryptoService>(m_allocator, m_secure_monitor_manager)));
                         #endif
+                    #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                    /* On Switch 2 the Switch 1 crypto command IDs (2-4, 9-33) are gone: every spl  */
+                    /* service answers the general commands 0-5 (es calls 3, IsDevelopment, on      */
+                    /* spl:es), plus service-specific commands not implemented yet.                  */
+                    case PortIndex_Fs:
+                    case PortIndex_Ssl:
+                    case PortIndex_Es:
+                    case PortIndex_Manu:
+                    case PortIndex_Dauth:
+                    case PortIndex_Nv:
+                    case PortIndex_Gc:
+                    case PortIndex_Ldn:
+                    case PortIndex_Lrp:
+                        R_RETURN(this->AcceptImpl(server, m_general_service_object.GetShared()));
+                    #else
                     case PortIndex_Fs:
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::IFsInterface,     spl::FsService>(m_allocator, m_secure_monitor_manager)));
                     case PortIndex_Ssl:
@@ -130,6 +173,7 @@ namespace ams {
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::IEsInterface,     spl::EsService>(m_allocator, m_secure_monitor_manager)));
                     case PortIndex_Manu:
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::IManuInterface,   spl::ManuService>(m_allocator, m_secure_monitor_manager)));
+                    #endif
                     AMS_UNREACHABLE_DEFAULT_CASE();
                 }
             }
@@ -152,9 +196,16 @@ namespace ams {
                     R_ABORT_UNLESS(g_server_manager.RegisterServer(PortIndex_Fs,     FsServiceName,     FsMaxSessions));
                     R_ABORT_UNLESS(g_server_manager.RegisterServer(PortIndex_Ssl,    SslServiceName,    SslMaxSessions));
                     R_ABORT_UNLESS(g_server_manager.RegisterServer(PortIndex_Es,     EsServiceName,     EsMaxSessions));
+                    #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                    /* spl:manu is not registered on retail Switch 2 (SwitchBrew). */
+                    for (const auto &service : OunceExtraServices) {
+                        R_ABORT_UNLESS(g_server_manager.RegisterServer(service.port, service.name, service.max_sessions));
+                    }
+                    #else
                     if (fw_ver >= hos::Version_5_0_0) {
                         R_DISCARD(g_server_manager.RegisterServer(PortIndex_Manu, ManuServiceName, ManuMaxSessions));
                     }
+                    #endif
                 }
 
                 /* Loop forever, servicing our services. */
