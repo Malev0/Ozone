@@ -107,7 +107,7 @@ namespace ams::fssrv {
         R_TRY(source->OpenBisFileSystem(std::addressof(fs), static_cast<fs::BisPartitionId>(id)));
         if (path.str[0] != 0 && !(path.str[0] == '/' && path.str[1] == 0)) {
             fs::Path sub_path;
-            R_TRY(sub_path.Initialize(path.str));
+            R_TRY(sub_path.InitializeWithNormalization(path.str));
             auto subdir_fs = fs::AllocateShared<fssystem::SubDirectoryFileSystem>(std::move(fs));
             R_UNLESS(subdir_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
             R_TRY(subdir_fs->Initialize(sub_path));
@@ -306,7 +306,7 @@ namespace ams::fssrv {
             default: R_THROW(fs::ResultInvalidArgument());
         }
         fs::Path root_path;
-        R_TRY(root_path.Initialize(root));
+        R_TRY(root_path.InitializeWithNormalization(root));
         R_TRY(fssystem::EnsureDirectory(fs.get(), root_path));
         auto subdir_fs = fs::AllocateShared<fssystem::SubDirectoryFileSystem>(std::move(fs));
         R_UNLESS(subdir_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
@@ -325,7 +325,16 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByDataId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, ncm::DataId data_id, u8 storage_id) {
-        R_RETURN(NotImplementedForEmulator("OpenDataStorageByDataId"));
+        auto *source = emu::GetContentSource();
+        R_UNLESS(source != nullptr, fs::ResultTargetNotFound());
+        std::unique_ptr<fs::fsa::IFile> file;
+        R_TRY(source->OpenDataFile(std::addressof(file), data_id, static_cast<ncm::StorageId>(storage_id)));
+        std::shared_ptr<fs::IStorage> storage = fssystem::AllocateShared<fs::FileStorage>(std::move(file));
+        R_UNLESS(storage != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(std::move(storage));
+        R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        *out = std::move(object);
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::OpenPatchDataStorageByCurrentProcess(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out) {

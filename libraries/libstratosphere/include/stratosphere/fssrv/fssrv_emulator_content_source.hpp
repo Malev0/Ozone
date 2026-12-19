@@ -33,6 +33,9 @@ namespace ams::fssrv::emu {
             /* The code (ExeFS) file system of a program. */
             virtual Result OpenCodeFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, ncm::ProgramId program_id, ncm::StorageId storage_id) = 0;
 
+            /* Read-only RomFS image of a system data title. */
+            virtual Result OpenDataFile(std::unique_ptr<fs::fsa::IFile> *out, ncm::DataId id, ncm::StorageId storage_id) = 0;
+
             /* The SD card's file system. */
             virtual Result OpenSdCardFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out) = 0;
 

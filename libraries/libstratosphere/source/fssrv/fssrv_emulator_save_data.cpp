@@ -67,7 +67,7 @@ namespace ams::fssrv::emu {
         };
 
         Result MakePath(fs::Path *out, const char *str) {
-            R_RETURN(out->Initialize(str));
+            R_RETURN(out->InitializeWithNormalization(str));
         }
 
         Result EnsureDirectory(fs::fsa::IFileSystem *fs, const char *str) {

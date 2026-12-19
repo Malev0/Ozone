@@ -31,6 +31,7 @@ namespace ams {
 
         namespace {
 
+            alignas(os::MemoryPageSize) constinit char g_buffer_pool[1_MB];
             constexpr size_t HeapSize = 8_MB;
             alignas(os::MemoryPageSize) constinit u8 g_heap_memory[HeapSize];
             constinit lmem::HeapHandle g_heap_handle = nullptr;
@@ -117,6 +118,20 @@ namespace ams {
                         R_SUCCEED();
                     }
 
+                    virtual Result OpenDataFile(std::unique_ptr<fs::fsa::IFile> *out, ncm::DataId id, ncm::StorageId storage_id) override {
+                        Log("[fs] OpenDataStorageByDataId(%016lx, storage %u)\n", id.value, static_cast<u32>(storage_id));
+                        R_UNLESS(storage_id == ncm::StorageId::BuiltInSystem, fs::ResultTargetNotFound());
+                        HostFileSystem images("romfs");
+                        char name[32];
+                        util::TSNPrintf(name, sizeof(name), "/%016lx.romfs", id.value);
+                        fs::Path path;
+                        R_TRY(path.InitializeWithNormalization(name));
+                        R_TRY_CATCH(images.OpenFile(out, path, fs::OpenMode_Read)) {
+                            R_CONVERT(fs::ResultPathNotFound, fs::ResultTargetNotFound())
+                        } R_END_TRY_CATCH;
+                        R_SUCCEED();
+                    }
+
                     virtual Result OpenSdCardFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out) override {
                         R_UNLESS(g_sd_card_root[0] != 0, fs::ResultSdCardAccessFailed());
                         auto fs = fssystem::AllocateShared<HostFileSystem>(g_sd_card_root);
@@ -144,6 +159,7 @@ namespace ams {
             fs::SetAllocator(Allocate, Deallocate);
             fssystem::InitializeAllocator(Allocate, Deallocate);
             fssystem::InitializeAllocatorForSystem(Allocate, Deallocate);
+            R_ABORT_UNLESS(fssystem::InitializeBufferPool(g_buffer_pool, sizeof(g_buffer_pool)));
             fs::SetEnabledAutoAbort(false);
 
             /* Content. */
