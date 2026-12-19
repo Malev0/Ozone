@@ -207,6 +207,18 @@ namespace ams::fs {
                 R_RETURN(fsReadSaveDataFileSystemExtraDataBySaveDataSpaceId(buffer.GetPointer(), buffer.GetSize(), static_cast<::FsSaveDataSpaceId>(space_id), save_data_id));
             }
 
+            Result FindSaveDataWithFilter(ams::sf::Out<s64> out_count, const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataFilter &filter) {
+                const struct {
+                    u8 space_id;
+                    u8 pad[7];
+                    fs::SaveDataFilter filter;
+                } in = { space_id, {}, filter };
+                R_RETURN(serviceDispatchInOut(fsGetServiceSession(), 67, in, *out_count.GetPointer(),
+                    .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out },
+                    .buffers      = { { buffer.GetPointer(), buffer.GetSize() } },
+                ));
+            }
+
             Result ReadSaveDataFileSystemExtraData(const ams::sf::OutBuffer &buffer, u64 save_data_id) {
                 R_RETURN(fsReadSaveDataFileSystemExtraData(buffer.GetPointer(), buffer.GetSize(), save_data_id));
             }

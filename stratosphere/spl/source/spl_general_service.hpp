@@ -28,7 +28,9 @@ namespace ams::spl::impl {
 
 #define AMS_SPL_I_OUNCE_GENERAL_EXTENSION(C, H) \
     AMS_SF_METHOD_INFO(C, H, 2, Result, GetDeviceId, (sf::Out<spl::impl::OunceDeviceId> out), (out)) \
-    AMS_SF_METHOD_INFO(C, H, 4, Result, GetCommand4Value, (sf::Out<u32> out), (out))
+    AMS_SF_METHOD_INFO(C, H, 4, Result, GetCommand4Value, (sf::Out<u32> out), (out)) \
+    AMS_SF_METHOD_INFO(C, H, 6000, Result, NvUnknown6000, (u32 engine), (engine)) \
+    AMS_SF_METHOD_INFO(C, H, 6002, Result, NvUnknown6002, (), ())
 
 AMS_SF_DEFINE_INTERFACE_WITH_BASE(ams::spl::impl, IOunceGeneralInterface, ::ams::spl::impl::IGeneralInterface, AMS_SPL_I_OUNCE_GENERAL_EXTENSION, 0x127DDBD0)
 #endif
@@ -74,6 +76,21 @@ namespace ams::spl {
             Result GetCommand4Value(sf::Out<u32> out) {
                 /* The documented retail reply is normally zero. */
                 out.SetValue(0);
+                R_SUCCEED();
+            }
+
+            /* spl:nv (host1x, tsec). 6000 takes one u32 and returns nothing: host1x sends 1 and tsec 4 */
+            /* during start-up, right after handing their DRAM carveout to the hardware. 6001 takes a  */
+            /* u32 and a buffer, 6002 nothing. What the secure monitor does for them is not known yet. */
+            Result NvUnknown6000(u32 engine) {
+                char buf[0x40];
+                const int len = util::TSNPrintf(buf, sizeof(buf), "[spl:nv] 6000(%u)\n", engine);
+                static_cast<void>(svc::OutputDebugString(buf, len));
+                R_SUCCEED();
+            }
+
+            Result NvUnknown6002() {
+                static_cast<void>(svc::OutputDebugString("[spl:nv] 6002()\n", 16));
                 R_SUCCEED();
             }
             #endif

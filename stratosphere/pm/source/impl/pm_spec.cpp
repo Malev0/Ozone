@@ -409,6 +409,19 @@ namespace ams::pm::impl {
             }
         }
 
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        {
+            /* Switch 2: nvkernel maps 6 MB with svcMapPhysicalMemoryUnsafe right after it starts, before */
+            /* am could boost system memory, and no module in the firmware dump may call               */
+            /* svcSetUnsafeLimit. So the console's pm (in the boot package) must reserve unsafe memory */
+            /* at start-up. The size it uses is not known; this reserve is taken from the application  */
+            /* pool the way a boost is, and is kept in the mitm boost slot, which nothing else uses.   */
+            constexpr u64 OunceInitialUnsafeReserve = 64_MB;
+            std::scoped_lock lk(g_system_memory_boost_lock);
+            R_ABORT_UNLESS(BoostSystemMemoryResourceLimitLocked(g_system_memory_boost_size, OunceInitialUnsafeReserve));
+        }
+        #endif
+
         R_SUCCEED();
     }
 

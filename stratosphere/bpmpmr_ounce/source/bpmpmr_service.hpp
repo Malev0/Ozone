@@ -87,7 +87,15 @@ AMS_SF_DEFINE_INTERFACE(ams::bpmpmr::impl, IClkrstManager, AMS_BPMPMR_I_CLKRST_M
 
 AMS_SF_DEFINE_INTERFACE(ams::bpmpmr::impl, II2cInterface, AMS_BPMPMR_I_I2C_INTERFACE_INFO, 0x42504D49)
 
-/* bpmpmr:m (ptm) and bpmpmr:u (usb): no known layout. A placeholder id, so every real command is     */
+/* bpmpmr:m (ptm.prod). Command 1 is called with (7, a per-rate table value or 0x585548, the rate  */
+/* scaled down) when ptm changes a clock rate (it special-cases 3.2 GHz); the reply is only checked */
+/* for success. What the BPMP does with it is not known yet.                                       */
+#define AMS_BPMPMR_I_PTM_INTERFACE_INFO(C, H)                                                                                                                                                            \
+    AMS_SF_METHOD_INFO(C, H,  1, Result, Unknown1,                       (u32 module, u32 value, u32 scaled_rate),                                                           (module, value, scaled_rate))
+
+AMS_SF_DEFINE_INTERFACE(ams::bpmpmr::impl, IPtmInterface, AMS_BPMPMR_I_PTM_INTERFACE_INFO, 0x42504D4D)
+
+/* bpmpmr:u (usb): no known layout. A placeholder id, so every real command is     */
 /* logged by the CMIF dispatcher as unknown, with its id.                                            */
 #define AMS_BPMPMR_I_UNKNOWN_INTERFACE_INFO(C, H)                                                                                                                                                        \
     AMS_SF_METHOD_INFO(C, H, 0x7FFF0000, Result, Placeholder,            (),                                                                                                 ())
@@ -144,6 +152,12 @@ namespace ams::bpmpmr {
             Result ExecuteI2cCommands(const sf::OutAutoSelectBuffer &out, const sf::InPointerBuffer &commands);
     };
     static_assert(impl::IsII2cInterface<I2cService>);
+
+    class PtmService {
+        public:
+            Result Unknown1(u32 module, u32 value, u32 scaled_rate);
+    };
+    static_assert(impl::IsIPtmInterface<PtmService>);
 
     class UnknownService {
         private:

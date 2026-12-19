@@ -218,4 +218,85 @@ namespace ams::fssrv::emu {
         R_RETURN(WriteExtraData(fs.get(), save_id, extra_data));
     }
 
+
+    namespace {
+
+        bool FilterIncludes(const fs::SaveDataFilter &filter, const fs::SaveDataAttribute &attr) {
+            if (filter.use_program_id     && attr.program_id          != filter.attribute.program_id)          { return false; }
+            if (filter.use_save_data_type && attr.type                != filter.attribute.type)                { return false; }
+            if (filter.use_user_id        && attr.user_id             != filter.attribute.user_id)             { return false; }
+            if (filter.use_save_data_id   && attr.system_save_data_id != filter.attribute.system_save_data_id) { return false; }
+            if (filter.use_index          && attr.index               != filter.attribute.index)               { return false; }
+            /* A secondary-rank search only matches secondary saves. */
+            if (filter.rank == fs::SaveDataRank::Secondary && attr.rank != fs::SaveDataRank::Secondary)        { return false; }
+            return true;
+        }
+
+    }
+
+    Result ExtendSaveData(fs::SaveDataSpaceId space_id, fs::SaveDataId save_id, s64 available_size, s64 journal_size) {
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+
+        fs::SaveDataExtraData extra;
+        R_TRY(ReadExtraData(std::addressof(extra), fs.get(), save_id));
+        R_UNLESS(available_size >= extra.available_size && journal_size >= extra.journal_size, fs::ResultInvalidArgument());
+
+        extra.available_size = available_size;
+        extra.journal_size   = journal_size;
+        R_RETURN(WriteExtraData(fs.get(), save_id, extra));
+    }
+
+    Result FindSaveData(s64 *out_count, fs::SaveDataInfo *out, size_t max_count, fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter) {
+        *out_count = 0;
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+
+        fs::Path dir_path;
+        R_TRY(MakePath(std::addressof(dir_path), "/save"));
+
+        std::unique_ptr<fs::fsa::IDirectory> dir;
+        R_TRY_CATCH(fs->OpenDirectory(std::addressof(dir), dir_path, fs::OpenDirectoryMode_Directory)) {
+            /* No saves were ever created in this space. */
+            R_CATCH(fs::ResultPathNotFound) { R_SUCCEED(); }
+        } R_END_TRY_CATCH;
+
+        s64 found = 0;
+        while (static_cast<size_t>(found) < max_count) {
+            fs::DirectoryEntry entry;
+            s64 read = 0;
+            R_TRY(dir->Read(std::addressof(read), std::addressof(entry), 1));
+            if (read == 0) {
+                break;
+            }
+
+            char *end = nullptr;
+            const fs::SaveDataId save_id = std::strtoull(entry.name, std::addressof(end), 16);
+            if (end == entry.name || *end != '\x00') {
+                continue;
+            }
+
+            fs::SaveDataExtraData extra;
+            if (R_FAILED(ReadExtraData(std::addressof(extra), fs.get(), save_id)) || !FilterIncludes(filter, extra.attr)) {
+                continue;
+            }
+
+            auto &info = out[found++];
+            std::memset(std::addressof(info), 0, sizeof(info));
+            info.save_data_id        = save_id;
+            info.space_id            = space_id;
+            info.type                = extra.attr.type;
+            info.user_id             = extra.attr.user_id;
+            info.system_save_data_id = extra.attr.system_save_data_id;
+            info.program_id          = extra.attr.program_id;
+            info.size                = extra.available_size + extra.journal_size;
+            info.index               = extra.attr.index;
+            info.rank                = extra.attr.rank;
+        }
+
+        *out_count = found;
+        R_SUCCEED();
+    }
+
 }

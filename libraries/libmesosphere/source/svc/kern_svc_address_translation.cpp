@@ -21,6 +21,20 @@ namespace ams::kern::svc {
 
     namespace {
 
+        #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+        Result UpdateGpuShare(ams::svc::PhysicalMemoryInfo *out, ams::svc::Handle handle, uintptr_t address, size_t size) {
+            R_UNLESS(util::IsAligned(address, PageSize), svc::ResultInvalidAddress());
+            R_UNLESS(size > 0 && util::IsAligned(size, PageSize), svc::ResultInvalidSize());
+            R_UNLESS(address < address + size, svc::ResultInvalidCurrentMemory());
+
+            KScopedAutoObject process = GetCurrentProcess().GetHandleTable().GetObject<KProcess>(handle);
+            R_UNLESS(process.IsNotNull(), svc::ResultInvalidHandle());
+            auto &pt = process->GetPageTable();
+            R_UNLESS(pt.Contains(address, size), svc::ResultInvalidCurrentMemory());
+            R_RETURN(pt.GetBasePageTable().UpdateGpuShare(out, address, size));
+        }
+        #endif
+
         Result QueryPhysicalAddress(ams::svc::PhysicalMemoryInfo *out_info, uintptr_t address) {
             /* NOTE: In 10.0.0, Nintendo stubbed this SVC. Should we do so? */
             /* R_UNLESS(GetTargetFirmware() < TargetFirmware_10_0_0, svc::ResultInvalidCurrentMemory()); */
@@ -126,6 +140,16 @@ namespace ams::kern::svc {
 
     /* =============================    64 ABI    ============================= */
 
+    #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    Result LockGpuSharableMemory64(ams::svc::lp64::PhysicalMemoryInfo *out_info, ams::svc::Handle process_handle, ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateGpuShare(out_info, process_handle, address, size));
+    }
+
+    Result UnlockGpuSharableMemory64(ams::svc::Handle process_handle, ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateGpuShare(nullptr, process_handle, address, size));
+    }
+    #endif
+
     Result QueryPhysicalAddress64(ams::svc::lp64::PhysicalMemoryInfo *out_info, ams::svc::Address address) {
         R_RETURN(QueryPhysicalAddress(out_info, address));
     }
@@ -142,6 +166,19 @@ namespace ams::kern::svc {
     }
 
     /* ============================= 64From32 ABI ============================= */
+
+    #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    Result LockGpuSharableMemory64From32(ams::svc::ilp32::PhysicalMemoryInfo *out_info, ams::svc::Handle process_handle, ams::svc::Address address, ams::svc::Size size) {
+        ams::svc::PhysicalMemoryInfo info = {};
+        R_TRY(UpdateGpuShare(std::addressof(info), process_handle, address, size));
+        *out_info = { info.physical_address, static_cast<u32>(info.virtual_address), static_cast<u32>(info.size) };
+        R_SUCCEED();
+    }
+
+    Result UnlockGpuSharableMemory64From32(ams::svc::Handle process_handle, ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateGpuShare(nullptr, process_handle, address, size));
+    }
+    #endif
 
     Result QueryPhysicalAddress64From32(ams::svc::ilp32::PhysicalMemoryInfo *out_info, ams::svc::Address address) {
         ams::svc::PhysicalMemoryInfo info = {};

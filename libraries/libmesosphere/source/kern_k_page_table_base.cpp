@@ -1632,7 +1632,19 @@ namespace ams::kern {
         KMemoryState old_state;
         KMemoryPermission old_perm;
         size_t num_allocator_blocks;
-        R_TRY(this->CheckMemoryState(std::addressof(old_state), std::addressof(old_perm), nullptr, std::addressof(num_allocator_blocks), addr, size, KMemoryState_FlagCanReprotect, KMemoryState_FlagCanReprotect, KMemoryPermission_None, KMemoryPermission_None, KMemoryAttribute_All, KMemoryAttribute_None));
+        {
+            const Result check = this->CheckMemoryState(std::addressof(old_state), std::addressof(old_perm), nullptr, std::addressof(num_allocator_blocks), addr, size, KMemoryState_FlagCanReprotect, KMemoryState_FlagCanReprotect, KMemoryPermission_None, KMemoryPermission_None, KMemoryAttribute_All, KMemoryAttribute_None);
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            if (R_FAILED(check)) {
+                /* Research aid: which state or attribute the firmware expects to be reprotectable. */
+                KMemoryInfo info = m_memory_block_manager.FindIterator(addr)->GetMemoryInfo();
+                MESOSPHERE_LOG("SetMemoryPermission(%016lx, %lx, %u) for %s failed %08x: block state %08x perm %02x attr %02x\n",
+                               GetInteger(addr), size, static_cast<u32>(svc_perm), GetCurrentProcess().GetName(), check.GetValue(),
+                               static_cast<u32>(info.GetState()), static_cast<u32>(info.GetPermission()), static_cast<u32>(info.GetAttribute()));
+            }
+            #endif
+            R_TRY(check);
+        }
 
         /* Determine new perm. */
         const KMemoryPermission new_perm = ConvertToKMemoryPermission(svc_perm);
@@ -1734,7 +1746,8 @@ namespace ams::kern {
 
     Result KPageTableBase::SetMemoryAttribute(KProcessAddress addr, size_t size, u32 mask, u32 attr) {
         const size_t num_pages = size / PageSize;
-        MESOSPHERE_ASSERT((mask | KMemoryAttribute_SetMask) == KMemoryAttribute_SetMask);
+        constexpr u32 GpuSharable = ams::svc::MemoryAttribute_GpuSharable;
+        MESOSPHERE_ASSERT((mask & ~(KMemoryAttribute_SetMask | GpuSharable)) == 0);
 
         /* Lock the table. */
         KScopedLightLock lk(m_general_lock);
@@ -1744,8 +1757,9 @@ namespace ams::kern {
         KMemoryPermission old_perm;
         KMemoryAttribute old_attr;
         size_t num_allocator_blocks;
-        constexpr u32 AttributeTestMask = ~(KMemoryAttribute_SetMask | KMemoryAttribute_DeviceShared);
-        const u32 state_test_mask = ((mask & KMemoryAttribute_Uncached) ? static_cast<u32>(KMemoryState_FlagCanChangeAttribute) : 0) | ((mask & KMemoryAttribute_PermissionLocked) ? static_cast<u32>(KMemoryState_FlagCanPermissionLock) : 0);
+        /* GPU eligibility is metadata. It does not pin pages or change CPU cacheability. */
+        const u32 AttributeTestMask = ~(KMemoryAttribute_SetMask | KMemoryAttribute_DeviceShared | (mask & GpuSharable));
+        const u32 state_test_mask = ((mask & (KMemoryAttribute_Uncached | GpuSharable)) ? static_cast<u32>(KMemoryState_FlagCanChangeAttribute) : 0) | ((mask & KMemoryAttribute_PermissionLocked) ? static_cast<u32>(KMemoryState_FlagCanPermissionLock) : 0);
         R_TRY(this->CheckMemoryState(std::addressof(old_state), std::addressof(old_perm), std::addressof(old_attr), std::addressof(num_allocator_blocks),
                                      addr, size,
                                      state_test_mask, state_test_mask,
@@ -1934,6 +1948,47 @@ namespace ams::kern {
         KScopedLightLock lk(m_general_lock);
         R_RETURN(this->QueryInfoImpl(out_info, out_page_info, addr));
     }
+
+    #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    Result KPageTableBase::UpdateGpuShare(ams::svc::PhysicalMemoryInfo *out, KProcessAddress address, size_t size) {
+        KScopedLightLock lk(m_general_lock);
+        constexpr u32 Sharable = ams::svc::MemoryAttribute_GpuSharable;
+        constexpr u32 Shared   = ams::svc::MemoryAttribute_GpuShared;
+        constexpr u32 Required = KMemoryState_FlagReferenceCounted | KMemoryState_FlagCanDeviceMap;
+        const bool lock = out != nullptr;
+        KPhysicalAddress physical = Null<KPhysicalAddress>;
+
+        /* Return just the first physical run. The caller can continue at the next page. */
+        if (lock) {
+            TraversalContext context;
+            TraversalEntry entry;
+            R_UNLESS(m_impl.BeginTraversal(std::addressof(entry), std::addressof(context), address), svc::ResultInvalidCurrentMemory());
+            physical = entry.phys_addr;
+            size_t run = entry.block_size - (GetInteger(physical) & (entry.block_size - 1));
+            while (run < size && m_impl.ContinueTraversal(std::addressof(entry), std::addressof(context)) && entry.phys_addr == physical + run) {
+                run += entry.block_size;
+            }
+            size = std::min(size, run);
+        }
+
+        /* Only share explicitly opted-in pages. Reject duplicate locks and unmatched unlocks. */
+        size_t blocks;
+        R_TRY(this->CheckMemoryState(std::addressof(blocks), address, size, Required, Required,
+                                     KMemoryPermission_UserRead, KMemoryPermission_UserRead,
+                                     Sharable | Shared | KMemoryAttribute_Locked | KMemoryAttribute_IpcLocked,
+                                     lock ? Sharable : Sharable | Shared));
+        Result result;
+        KMemoryBlockManagerUpdateAllocator allocator(std::addressof(result), m_memory_block_slab_manager, blocks);
+        R_TRY(result);
+        m_memory_block_manager.UpdateAttribute(std::addressof(allocator), address, size / PageSize, Shared, lock ? Shared : 0);
+        if (lock) {
+            out->physical_address = GetInteger(physical);
+            out->virtual_address  = GetInteger(address);
+            out->size             = size;
+        }
+        R_SUCCEED();
+    }
+    #endif
 
     Result KPageTableBase::QueryPhysicalAddress(ams::svc::PhysicalMemoryInfo *out, KProcessAddress address) const {
         /* Lock the table. */

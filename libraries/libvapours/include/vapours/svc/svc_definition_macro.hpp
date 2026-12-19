@@ -15,6 +15,15 @@
  */
 #pragma once
 
+#if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+#define AMS_SVC_FOREACH_VIRT_GPU_DEFINITION(HANDLER, NAMESPACE, INPUT, OUTPUT) \
+    HANDLER(0x80, Result, SetGpuMemoryAttribute, INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size), INPUT(uint32_t, mask), INPUT(uint32_t, attr)) \
+    HANDLER(0x81, Result, LockGpuSharableMemory, OUTPUT(::ams::svc::NAMESPACE::PhysicalMemoryInfo, out_info), INPUT(::ams::svc::Handle, process_handle), INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size)) \
+    HANDLER(0x82, Result, UnlockGpuSharableMemory, INPUT(::ams::svc::Handle, process_handle), INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size))
+#else
+#define AMS_SVC_FOREACH_VIRT_GPU_DEFINITION(HANDLER, NAMESPACE, INPUT, OUTPUT)
+#endif
+
 #define AMS_SVC_FOREACH_DEFINITION_IMPL(HANDLER, NAMESPACE, INPUT, OUTPUT, INPTR, OUTPTR)                                                                                                                                                                                                                              \
     HANDLER(0x01, Result,  SetHeapSize,                    OUTPUT(::ams::svc::Address, out_address), INPUT(::ams::svc::Size, size))                                                                                                                                                                                    \
     HANDLER(0x02, Result,  SetMemoryPermission,            INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size), INPUT(::ams::svc::MemoryPermission, perm))                                                                                                                                              \
@@ -142,6 +151,7 @@
     HANDLER(0x7E, Result,  SetResourceLimitLimitValue,     INPUT(::ams::svc::Handle, resource_limit_handle), INPUT(::ams::svc::LimitableResource, which), INPUT(int64_t, limit_value))                                                                                                                                 \
     HANDLER(0x7F, void,    CallSecureMonitor,              OUTPUT(::ams::svc::NAMESPACE::SecureMonitorArguments, args))                                                                                                                                                                                                \
                                                                                                                                                                                                                                                                                                                        \
+    AMS_SVC_FOREACH_VIRT_GPU_DEFINITION(HANDLER, NAMESPACE, INPUT, OUTPUT) \
     HANDLER(0x90, Result,  MapInsecurePhysicalMemory,      INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size))                                                                                                                                                                                         \
     HANDLER(0x91, Result,  UnmapInsecurePhysicalMemory,    INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size))                                                                                                                                                                                         \
                                                                                                                                                                                                                                                                                                                        \

@@ -71,7 +71,7 @@ namespace ams {
                     case PortIndex_I2c:
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<impl::II2cInterface, I2cService>(std::addressof(g_object_allocator))));
                     case PortIndex_Ptm:
-                        R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<impl::IUnknownInterface, UnknownService>(std::addressof(g_object_allocator), "bpmpmr:m")));
+                        R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<impl::IPtmInterface, PtmService>(std::addressof(g_object_allocator))));
                     case PortIndex_Usb:
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<impl::IUnknownInterface, UnknownService>(std::addressof(g_object_allocator), "bpmpmr:u")));
                     AMS_UNREACHABLE_DEFAULT_CASE();

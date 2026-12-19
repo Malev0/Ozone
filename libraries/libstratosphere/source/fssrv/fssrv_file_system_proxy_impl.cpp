@@ -19,6 +19,7 @@
 #include "impl/fssrv_program_info.hpp"
 #include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
 #include "fssrv_emulator_save_data.hpp"
+#include "fssrv_emulator_event_notifier.hpp"
 
 namespace ams::fssrv {
 
@@ -227,7 +228,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::ExtendSaveDataFileSystem(u8 space_id, u64 save_data_id, s64 available_size, s64 journal_size) {
-        R_RETURN(NotImplementedForEmulator("ExtendSaveDataFileSystem"));
+        R_RETURN(emu::ExtendSaveData(static_cast<fs::SaveDataSpaceId>(space_id), save_data_id, available_size, journal_size));
     }
 
     Result FileSystemProxyImpl::DeleteCacheStorage(u16 index) {
@@ -318,6 +319,11 @@ namespace ams::fssrv {
         R_RETURN(emu::ReadSaveDataExtraData(reinterpret_cast<fs::SaveDataExtraData *>(buffer.GetPointer()), static_cast<fs::SaveDataSpaceId>(space_id), save_data_id));
     }
 
+    Result FileSystemProxyImpl::FindSaveDataWithFilter(ams::sf::Out<s64> out_count, const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataFilter &filter) {
+        R_UNLESS(buffer.GetSize() >= sizeof(fs::SaveDataInfo), fs::ResultInvalidArgument());
+        R_RETURN(emu::FindSaveData(out_count.GetPointer(), reinterpret_cast<fs::SaveDataInfo *>(buffer.GetPointer()), buffer.GetSize() / sizeof(fs::SaveDataInfo), static_cast<fs::SaveDataSpaceId>(space_id), filter));
+    }
+
     Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraData(const ams::sf::OutBuffer &buffer, u64 save_data_id) {
         R_UNLESS(buffer.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
         R_RETURN(emu::ReadSaveDataExtraData(reinterpret_cast<fs::SaveDataExtraData *>(buffer.GetPointer()), util::nullopt, save_data_id));
@@ -405,19 +411,29 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenSdCardDetectionEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
-        R_RETURN(NotImplementedForEmulator("OpenSdCardDetectionEventNotifier"));
+        auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IEventNotifier, emu::EventNotifier>(emu::EventNotifierKind::SdCardDetection);
+        R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        out.SetValue(std::move(object));
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::OpenGameCardDetectionEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
-        R_RETURN(NotImplementedForEmulator("OpenGameCardDetectionEventNotifier"));
+        auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IEventNotifier, emu::EventNotifier>(emu::EventNotifierKind::GameCardDetection);
+        R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        out.SetValue(std::move(object));
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::OpenSystemDataUpdateEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
-        R_RETURN(NotImplementedForEmulator("OpenSystemDataUpdateEventNotifier"));
+        auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IEventNotifier, emu::EventNotifier>(emu::EventNotifierKind::SystemDataUpdate);
+        R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        out.SetValue(std::move(object));
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::NotifySystemDataUpdateEvent() {
-        R_RETURN(NotImplementedForEmulator("NotifySystemDataUpdateEvent"));
+        emu::SignalEventNotifiers(emu::EventNotifierKind::SystemDataUpdate);
+        R_SUCCEED();
     }
 
     /* ... */

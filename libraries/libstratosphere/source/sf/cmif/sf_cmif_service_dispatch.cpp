@@ -99,8 +99,17 @@ namespace ams::sf::cmif {
         const auto cmd_handler = FindCommandHandler(entries, entry_count, cmd_id, hos_version);
         #if defined(AMS_BUILD_FOR_DEBUGGING) && defined(ATMOSPHERE_OS_HORIZON)
         if (cmd_handler == nullptr) {
+            /* Research aid: the buffer counts and raw size say what the command's signature must be. */
+            const auto &m = ctx.request.meta;
+            const u32 *args = static_cast<const u32 *>(in_message_raw_data.GetPointer());
             char buf[0x80];
-            const int len = util::TSNPrintf(buf, sizeof(buf), "[sf] unknown command %u on interface 0x%08x (hos version 0x%08x)\n", cmd_id, interface_id_for_debug, static_cast<u32>(hos_version));
+            int len = util::TSNPrintf(buf, sizeof(buf), "[sf] unknown command %u on interface 0x%08x (hos version 0x%08x)\n", cmd_id, interface_id_for_debug, static_cast<u32>(hos_version));
+            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+            len = util::TSNPrintf(buf, sizeof(buf), "[sf]   x%u a%u b%u w%u c%u pid %u copy %u move %u raw %zu\n",
+                                  m.num_send_statics, m.num_send_buffers, m.num_recv_buffers, m.num_exch_buffers, m.num_recv_statics,
+                                  static_cast<u32>(m.send_pid), m.num_copy_handles, m.num_move_handles, in_message_raw_data.GetSize());
+            static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+            len = util::TSNPrintf(buf, sizeof(buf), "[sf]   args %08x %08x %08x %08x %08x %08x\n", args[0], args[1], args[2], args[3], args[4], args[5]);
             static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
         }
         #endif

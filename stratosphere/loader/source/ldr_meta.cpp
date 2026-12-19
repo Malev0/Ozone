@@ -111,7 +111,15 @@ namespace ams::ldr {
 
             /* Validate that the acid version is correct. */
             constexpr u8 SupportedSdkMajorVersion = ams::svc::ConvertToSdkMajorVersion(ams::svc::SupportedKernelMajorVersion);
-            if (acid->unknown_209 < SupportedSdkMajorVersion) {
+            /* NPDM DescVersion / DescVersion2 rules changed in 19.0.0.
+             * https://switchbrew.org/wiki/NPDM#DescVersion */
+            if (hos::GetVersion() >= hos::Version_19_0_0) {
+                const u8 desc_version = acid->version;
+                const u8 desc_version2 = acid->unknown_209;
+                R_UNLESS((desc_version2 == 0 && desc_version == 0) ||
+                         (desc_version2 == 19 && desc_version >= 3) ||
+                          desc_version2 >= 20, ldr::ResultInvalidMeta());
+            } else if (acid->unknown_209 < SupportedSdkMajorVersion) {
                 R_UNLESS(acid->version == 0,     ldr::ResultInvalidMeta());
                 R_UNLESS(acid->unknown_209 == 0, ldr::ResultInvalidMeta());
             }

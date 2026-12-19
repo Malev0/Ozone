@@ -28,7 +28,22 @@ namespace ams::kern::svc {
 
             /* Set the heap size. */
             KProcessAddress address = Null<KProcessAddress>;
-            R_TRY(GetCurrentProcess().GetPageTable().SetHeapSize(std::addressof(address), size));
+            {
+                const Result result = GetCurrentProcess().GetPageTable().SetHeapSize(std::addressof(address), size);
+                #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+                if (R_FAILED(result)) {
+                    /* Research aid: heap growth failures show up in modules as os OutOfMemory (0x1003). */
+                    KProcess &process = GetCurrentProcess();
+                    KResourceLimit *limit = process.GetResourceLimit();
+                    MESOSPHERE_LOG("SetHeapSize(%lx) for %s failed %08x: pool %u, limit phys %lx/%lx, pool free %lx\n",
+                                   size, process.GetName(), result.GetValue(), static_cast<u32>(process.GetMemoryPool()),
+                                   limit != nullptr ? limit->GetCurrentValue(ams::svc::LimitableResource_PhysicalMemoryMax) : 0,
+                                   limit != nullptr ? limit->GetLimitValue(ams::svc::LimitableResource_PhysicalMemoryMax) : 0,
+                                   Kernel::GetMemoryManager().GetFreeSize(process.GetMemoryPool()));
+                }
+                #endif
+                R_TRY(result);
+            }
 
             /* Set the output. */
             *out_address = GetInteger(address);
@@ -106,7 +121,19 @@ namespace ams::kern::svc {
             R_UNLESS(process.GetMemoryPool() != KMemoryManager::Pool_Unsafe, svc::ResultInvalidMemoryPool());
 
             /* Map the memory. */
-            R_TRY(page_table.MapPhysicalMemoryUnsafe(address, size));
+            {
+                const Result result = page_table.MapPhysicalMemoryUnsafe(address, size);
+                #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+                if (R_FAILED(result)) {
+                    /* Research aid: shows up in modules as os OutOfMemory (0x1003). */
+                    MESOSPHERE_LOG("MapPhysicalMemoryUnsafe(%lx, %lx) for %s failed %08x: unsafe %lx/%lx, unsafe pool size %lx free %lx\n",
+                                   address, size, process.GetName(), result.GetValue(),
+                                   Kernel::GetUnsafeMemory().GetCurrentSize(), Kernel::GetUnsafeMemory().GetLimitSize(),
+                                   Kernel::GetMemoryManager().GetSize(KMemoryManager::Pool_Unsafe), Kernel::GetMemoryManager().GetFreeSize(KMemoryManager::Pool_Unsafe));
+                }
+                #endif
+                R_TRY(result);
+            }
 
             R_SUCCEED();
         }
@@ -147,7 +174,15 @@ namespace ams::kern::svc {
     }
 
     Result MapPhysicalMemoryUnsafe64(ams::svc::Address address, ams::svc::Size size) {
+        #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+        const Result result = MapPhysicalMemoryUnsafe(address, size);
+        if (R_FAILED(result)) {
+            MESOSPHERE_LOG("svcMapPhysicalMemoryUnsafe(%lx, %lx) for %s: %08x\n", static_cast<uintptr_t>(address), static_cast<size_t>(size), GetCurrentProcess().GetName(), result.GetValue());
+        }
+        R_RETURN(result);
+        #else
         R_RETURN(MapPhysicalMemoryUnsafe(address, size));
+        #endif
     }
 
     Result UnmapPhysicalMemoryUnsafe64(ams::svc::Address address, ams::svc::Size size) {

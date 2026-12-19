@@ -73,7 +73,13 @@ namespace ams::kern {
 
         /* Validate the option. */
         /* TODO: It is likely that this check for flags == none is only on NX board. */
+        #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+        /* Switch 2 (kernel 27): tsec maps its memory with NotIoRegister, so the flag is accepted. The */
+        /* memory must still be heap (reference counted), as for a mapping without the flag.          */
+        R_UNLESS((flags & ~ams::svc::MapDeviceAddressSpaceFlag_NotIoRegister) == 0, svc::ResultInvalidEnumValue());
+        #else
         R_UNLESS(flags == ams::svc::MapDeviceAddressSpaceFlag_None, svc::ResultInvalidEnumValue());
+        #endif
         R_UNLESS(reserved == 0,                                     svc::ResultInvalidEnumValue());
 
         /* Lock the address space. */

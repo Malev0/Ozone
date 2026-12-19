@@ -50,7 +50,7 @@ namespace ams::kern::svc {
             R_RETURN(page_table.SetMemoryPermission(address, size, perm));
         }
 
-        Result SetMemoryAttribute(uintptr_t address, size_t size, uint32_t mask, uint32_t attr) {
+        Result SetMemoryAttribute(uintptr_t address, size_t size, uint32_t mask, uint32_t attr, bool gpu = false) {
             /* Validate address / size. */
             R_UNLESS(util::IsAligned(address, PageSize), svc::ResultInvalidAddress());
             R_UNLESS(util::IsAligned(size,    PageSize), svc::ResultInvalidSize());
@@ -58,7 +58,8 @@ namespace ams::kern::svc {
             R_UNLESS((address < address + size),         svc::ResultInvalidCurrentMemory());
 
             /* Validate the attribute and mask. */
-            constexpr u32 SupportedMask = ams::svc::MemoryAttribute_Uncached | ams::svc::MemoryAttribute_PermissionLocked;
+            const u32 SupportedMask = gpu ? static_cast<u32>(ams::svc::MemoryAttribute_GpuSharable)
+                                          : ams::svc::MemoryAttribute_Uncached | ams::svc::MemoryAttribute_PermissionLocked;
             R_UNLESS((mask | attr) == mask,                          svc::ResultInvalidCombination());
             R_UNLESS((mask | attr | SupportedMask) == SupportedMask, svc::ResultInvalidCombination());
 
@@ -133,6 +134,12 @@ namespace ams::kern::svc {
         R_RETURN(SetMemoryAttribute(address, size, mask, attr));
     }
 
+    #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    Result SetGpuMemoryAttribute64(ams::svc::Address address, ams::svc::Size size, uint32_t mask, uint32_t attr) {
+        R_RETURN(SetMemoryAttribute(address, size, mask, attr, true));
+    }
+    #endif
+
     Result MapMemory64(ams::svc::Address dst_address, ams::svc::Address src_address, ams::svc::Size size) {
         R_RETURN(MapMemory(dst_address, src_address, size));
     }
@@ -150,6 +157,12 @@ namespace ams::kern::svc {
     Result SetMemoryAttribute64From32(ams::svc::Address address, ams::svc::Size size, uint32_t mask, uint32_t attr) {
         R_RETURN(SetMemoryAttribute(address, size, mask, attr));
     }
+
+    #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    Result SetGpuMemoryAttribute64From32(ams::svc::Address address, ams::svc::Size size, uint32_t mask, uint32_t attr) {
+        R_RETURN(SetMemoryAttribute(address, size, mask, attr, true));
+    }
+    #endif
 
     Result MapMemory64From32(ams::svc::Address dst_address, ams::svc::Address src_address, ams::svc::Size size) {
         R_RETURN(MapMemory(dst_address, src_address, size));

@@ -192,6 +192,37 @@ namespace ams::fs {
     static_assert(sizeof(SaveDataExtraData) == 0x200);
     static_assert(util::is_pod<SaveDataExtraData>::value);
 
+    /* fsp-srv's search record (FindSaveDataWithFilter, the save data info readers). */
+    struct SaveDataInfo {
+        SaveDataId save_data_id;
+        SaveDataSpaceId space_id;
+        SaveDataType type;
+        u8 reserved_0a[6];
+        UserId user_id;
+        SystemSaveDataId system_save_data_id;
+        ncm::ProgramId program_id;
+        s64 size;
+        u16 index;
+        SaveDataRank rank;
+        u8 reserved_3b[0x25];
+    };
+    static_assert(util::is_pod<SaveDataInfo>::value);
+    static_assert(sizeof(SaveDataInfo) == 0x60);
+
+    /* Which attribute fields a save data search compares. */
+    struct SaveDataFilter {
+        bool use_program_id;
+        bool use_save_data_type;
+        bool use_user_id;
+        bool use_save_data_id;
+        bool use_index;
+        SaveDataRank rank;
+        u8 reserved_06[2];
+        SaveDataAttribute attribute;
+    };
+    static_assert(util::is_pod<SaveDataFilter>::value);
+    static_assert(sizeof(SaveDataFilter) == 0x48);
+
     struct HashSalt {
         static constexpr size_t Size = 32;
 

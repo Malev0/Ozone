@@ -26,6 +26,7 @@ namespace ams::bpmpmr {
         struct DeviceState {
             u32 device_code;
             ModuleState state;
+            bool opened;
         };
 
         constinit os::SdkMutex g_lock;
@@ -52,6 +53,20 @@ namespace ams::bpmpmr {
             dev.device_code = device_code;
             dev.state = { .clock_rate = 0, .clock_enabled = false, .power_enabled = false, .reset_asserted = true, .reserved = 0, .minimum_voltage_clock_rate = 0 };
             return dev.state;
+        }
+
+        /* True the first time a session is opened for the device. */
+        bool MarkOpened(u32 device_code) {
+            static_cast<void>(GetState(device_code));
+            std::scoped_lock lk(g_lock);
+            for (size_t i = 0; i < g_device_count; ++i) {
+                if (g_devices[i].device_code == device_code) {
+                    const bool first = !g_devices[i].opened;
+                    g_devices[i].opened = true;
+                    return first;
+                }
+            }
+            return false;
         }
 
         void SignalStateChanged() {
@@ -128,8 +143,10 @@ namespace ams::bpmpmr {
 
     /* IClkrstManager. */
     Result ClkrstManager::OpenSession(sf::Out<sf::SharedPointer<impl::IClkrstSession>> out, u32 device_code, u32 unk) {
-        Log("[clkrst] OpenSession(%08x, %u)\n", device_code, unk);
-        static_cast<void>(GetState(device_code));
+        /* Bus reopens a session for every PWM access, so only the first open of a device is logged. */
+        if (MarkOpened(device_code)) {
+            Log("[clkrst] OpenSession(%08x, %u)\n", device_code, unk);
+        }
         auto session = ObjectFactory::CreateSharedEmplaced<impl::IClkrstSession, ClkrstSession>(GetObjectAllocator(), device_code);
         AMS_ABORT_UNLESS(session != nullptr);
         *out = std::move(session);
@@ -329,6 +346,11 @@ namespace ams::bpmpmr {
         }
         Log("%s\n", line);
         R_RETURN(result);
+    }
+
+    Result PtmService::Unknown1(u32 module, u32 value, u32 scaled_rate) {
+        Log("[bpmpmr:m] Unknown1(module %u, value 0x%08x, scaled rate %u)\n", module, value, scaled_rate);
+        R_SUCCEED();
     }
 
     Result UnknownService::Placeholder() {

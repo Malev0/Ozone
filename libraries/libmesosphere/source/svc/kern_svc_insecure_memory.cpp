@@ -33,7 +33,11 @@ namespace ams::kern::svc {
             R_UNLESS(GetCurrentProcess().GetPageTable().CanContain(address, size, KMemoryState_Insecure), svc::ResultInvalidMemoryRegion());
 
             /* Map the insecure memory. */
-            R_RETURN(pt.MapInsecurePhysicalMemory(address, size));
+            const Result result = pt.MapInsecurePhysicalMemory(address, size);
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            MESOSPHERE_LOG("svcMapInsecurePhysicalMemory(%lx, %lx) for %s: %08x\n", address, size, GetCurrentProcess().GetName(), result.GetValue());
+            #endif
+            R_RETURN(result);
         }
 
         Result UnmapInsecurePhysicalMemory(uintptr_t address, size_t size) {

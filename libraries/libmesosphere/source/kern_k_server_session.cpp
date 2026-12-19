@@ -1207,6 +1207,12 @@ namespace ams::kern {
             KScopedSchedulerLock sl;
 
             /* Ensure that we can handle new requests. */
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            if (m_parent->IsServerClosed()) {
+                MESOSPHERE_RELEASE_LOG("[ipc] %s sent on a session whose server side %s closed\n",
+                                       GetCurrentProcess().GetName(), m_parent->GetServerClosedBy()[0] ? m_parent->GetServerClosedBy() : "(client closed first)");
+            }
+            #endif
             R_UNLESS(!m_parent->IsServerClosed(), svc::ResultSessionClosed());
 
             /* Check that we're not terminating. */

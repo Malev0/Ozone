@@ -72,7 +72,14 @@ namespace ams::kern {
         KMemoryState_IoRegister         = ams::svc::MemoryState_Io                                            | KMemoryState_FlagCanDeviceMap        | KMemoryState_FlagCanAlignedDeviceMap,
 
 
+        #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+        /* Switch 2 (kernel 27): host1x and tsec flush their static DRAM carveout and set it to no  */
+        /* access with svcSetMemoryPermission before handing it to the hardware, so static memory */
+        /* can be reprotected there.                                                              */
+        KMemoryState_Static             = ams::svc::MemoryState_Static              | KMemoryState_FlagCanQueryPhysical | KMemoryState_FlagCanReprotect,
+        #else
         KMemoryState_Static             = ams::svc::MemoryState_Static              | KMemoryState_FlagCanQueryPhysical,
+        #endif
         KMemoryState_Code               = ams::svc::MemoryState_Code                | KMemoryState_FlagsCode  | KMemoryState_FlagCanMapProcess,
         KMemoryState_CodeData           = ams::svc::MemoryState_CodeData            | KMemoryState_FlagsData  | KMemoryState_FlagCanMapProcess       | KMemoryState_FlagCanCodeMemory      | KMemoryState_FlagCanPermissionLock,
         KMemoryState_Normal             = ams::svc::MemoryState_Normal              | KMemoryState_FlagsData  | KMemoryState_FlagCanCodeMemory,
@@ -127,7 +134,9 @@ namespace ams::kern {
     static_assert(KMemoryState_Free             == 0x00000000);
     static_assert(KMemoryState_IoMemory         == 0x00182001);
     static_assert(KMemoryState_IoRegister       == 0x00180001);
+    #if !defined(ATMOSPHERE_BOARD_QEMU_VIRT)
     static_assert(KMemoryState_Static           == 0x00040002);
+    #endif
     static_assert(KMemoryState_Code             == 0x04DC7E03);
     static_assert(KMemoryState_CodeData         == 0x0FFEBD04);
     static_assert(KMemoryState_Normal           == 0x077EBD05);

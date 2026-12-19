@@ -42,6 +42,13 @@ namespace ams::kern {
             KClientPort *m_port;
             uintptr_t m_name;
             KProcess *m_process;
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            char m_server_closed_by[13];
+            #endif
+        public:
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            const char *GetServerClosedBy() const { return m_server_closed_by; }
+            #endif
         private:
             ALWAYS_INLINE void SetState(State state) {
                 m_atomic_state = static_cast<u8>(state);

@@ -37,6 +37,9 @@ namespace ams::kern {
         /* Set state and name. */
         this->SetState(State::Normal);
         m_name  = name;
+        #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+        m_server_closed_by[0] = '\x00';
+        #endif
 
         /* Set our owner process. */
         m_process = GetCurrentProcessPointer();
@@ -63,6 +66,11 @@ namespace ams::kern {
         MESOSPHERE_ASSERT_THIS();
 
         if (this->GetState() == State::Normal) {
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            /* Research aid: remember who dropped the session, reported if a client later sends on it. */
+            std::memcpy(m_server_closed_by, GetCurrentProcess().GetName(), sizeof(m_server_closed_by) - 1);
+            m_server_closed_by[sizeof(m_server_closed_by) - 1] = '\x00';
+            #endif
             this->SetState(State::ServerClosed);
             m_client.OnServerClosed();
         }
