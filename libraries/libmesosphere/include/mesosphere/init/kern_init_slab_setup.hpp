@@ -33,8 +33,14 @@ namespace ams::kern::init {
     constexpr size_t SlabCountKObjectName             = 7;
     constexpr size_t SlabCountKResourceLimit          = 5;
     constexpr size_t SlabCountKDebug                  = cpu::NumCores;
+    #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    /* Research emulator's T239: pcie makes one pool per root complex (C1-C3) and maps more regions. */
+    constexpr size_t SlabCountKIoPool                 = 3;
+    constexpr size_t SlabCountKIoRegion               = 32;
+    #else
     constexpr size_t SlabCountKIoPool                 = 1;
     constexpr size_t SlabCountKIoRegion               = 6;
+    #endif
     constexpr size_t SlabcountKSessionRequestMappings = 40;
 
 

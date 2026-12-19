@@ -15,6 +15,7 @@
  */
 
 /* All architectures must define NumBoardDeviceRegions. */
-constexpr inline const auto NumBoardDeviceRegions = 0;
+constexpr inline const auto NumBoardDeviceRegions = 2;
                                                                                                 /* UNUSED: .Derive(NumBoardDeviceRegions, 0); */
-
+/* Research emulator's DMA translation unit (QEMU t239-smmu). */
+constexpr inline const auto KMemoryRegionType_T239Smmu = KMemoryRegionType_BoardDeviceBase.Derive(NumBoardDeviceRegions, 1).SetAttribute(KMemoryRegionAttr_NoUserMap);

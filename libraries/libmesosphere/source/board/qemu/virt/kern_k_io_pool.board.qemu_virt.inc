@@ -19,9 +19,9 @@
 /* memory apertures, so this extent is provisional: Tegra's 32-bit PCIe aperture, below DRAM. */
 /* CreateIoRegion requests are logged by the debug kernel, so a request outside it shows up.  */
 constexpr IoRegionExtents g_io_region_extents[4] = {
-    { KPhysicalAddress(0x40000000), 1_GB }, /* PCIe 32-bit aperture (provisional) */
-    { Null<KPhysicalAddress>, 0 },
-    { Null<KPhysicalAddress>, 0 },
+    { KPhysicalAddress(0x40000000), 1_GB }, /* PCIe C1 32-bit aperture (provisional) */
+    { KPhysicalAddress(0x40000000), 1_GB }, /* PCIe C2: same provisional window until its real one is known */
+    { KPhysicalAddress(0x40000000), 1_GB }, /* PCIe C3: likewise */
     { Null<KPhysicalAddress>, 0 },
 };
 

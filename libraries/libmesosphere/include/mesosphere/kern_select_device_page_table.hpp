@@ -23,6 +23,13 @@
         using ams::kern::board::nintendo::nx::KDevicePageTable;
     }
 
+#elif defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    #include <mesosphere/board/qemu/virt/kern_k_device_page_table.hpp>
+
+    namespace ams::kern {
+        using ams::kern::board::qemu::virt::KDevicePageTable;
+    }
+
 #else
     #include <mesosphere/board/generic/kern_k_device_page_table.hpp>
 

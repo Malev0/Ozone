@@ -297,6 +297,8 @@ namespace ams::kern {
 
     #if defined(ATMOSPHERE_BOARD_NINTENDO_NX)
         #include <mesosphere/board/nintendo/nx/kern_k_memory_region_device_types.inc>
+    #elif defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+        #include <mesosphere/board/qemu/virt/kern_k_memory_region_device_types.inc>
     #else
         /* Default to no board devices. */
         constexpr inline const auto NumBoardDeviceRegions = 0;
