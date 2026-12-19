@@ -41,6 +41,9 @@ namespace ams::fssrv::emu {
 
             /* A FAT BIS partition (CalibrationFile, SafeMode, System, User), as plaintext. */
             virtual Result OpenBisFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::BisPartitionId id) = 0;
+
+            /* A raw BIS partition (such as DeviceTreeBlob), as a read-only file over its contents. */
+            virtual Result OpenBisPartitionFile(std::unique_ptr<fs::fsa::IFile> *out, fs::BisPartitionId id) = 0;
     };
 
     void SetContentSource(IContentSource *source);

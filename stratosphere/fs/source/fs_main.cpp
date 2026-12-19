@@ -132,6 +132,26 @@ namespace ams {
                         R_SUCCEED();
                     }
 
+                    virtual Result OpenBisPartitionFile(std::unique_ptr<fs::fsa::IFile> *out, fs::BisPartitionId id) override {
+                        /* Raw partitions are image files in the dtb directory of QEMU's working dir.  */
+                        /* Only the device tree blob is served so far.                                 */
+                        const char *name = nullptr;
+                        switch (id) {
+                            case fs::BisPartitionId::DeviceTreeBlob: name = "/DeviceTreeBlob.bin"; break;
+                            default:
+                                Log("[fs] OpenBisStorage(%u): raw partition not available\n", static_cast<u32>(id));
+                                R_THROW(fs::ResultPartitionNotFound());
+                        }
+                        HostFileSystem images("dtb");
+                        fs::Path path;
+                        R_TRY(path.InitializeWithNormalization(name));
+                        R_TRY_CATCH(images.OpenFile(out, path, fs::OpenMode_Read)) {
+                            R_CONVERT(fs::ResultPathNotFound, fs::ResultPartitionNotFound())
+                        } R_END_TRY_CATCH;
+                        Log("[fs] OpenBisStorage(%u) -> dtb%s\n", static_cast<u32>(id), name);
+                        R_SUCCEED();
+                    }
+
                     virtual Result OpenSdCardFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out) override {
                         R_UNLESS(g_sd_card_root[0] != 0, fs::ResultSdCardAccessFailed());
                         auto fs = fssystem::AllocateShared<HostFileSystem>(g_sd_card_root);

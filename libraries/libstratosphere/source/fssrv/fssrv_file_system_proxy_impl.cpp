@@ -117,7 +117,17 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenBisStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, u32 id) {
-        R_RETURN(NotImplementedForEmulator("OpenBisStorage"));
+        /* TODO FS-REIMPL: access control; FAT partitions as raw storage; writes. */
+        auto *source = emu::GetContentSource();
+        R_UNLESS(source != nullptr, fs::ResultPartitionNotFound());
+        std::unique_ptr<fs::fsa::IFile> file;
+        R_TRY(source->OpenBisPartitionFile(std::addressof(file), static_cast<fs::BisPartitionId>(id)));
+        std::shared_ptr<fs::IStorage> storage = fssystem::AllocateShared<fs::FileStorage>(std::move(file));
+        R_UNLESS(storage != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(std::move(storage));
+        R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        *out = std::move(object);
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::InvalidateBisCache() {
