@@ -18,6 +18,11 @@
 
 namespace ams::svc::board::qemu::virt {
 
-    constexpr inline const s64 TicksPerSecond = 19'200'000;
+    /*
+     * The Switch 2 system counter runs at 31.25 MHz and the firmware's modules
+     * convert time with that rate, so the emulator's counter (QEMU -cpu
+     * ...,cntfrq=31250000) and the kernel use it too.
+     */
+    constexpr inline const s64 TicksPerSecond = 31'250'000;
 
 }
