@@ -21,6 +21,7 @@ namespace ams::kern::board::qemu::virt {
 
         /* Emulator translation unit registers (QEMU t239-smmu). */
         constexpr size_t SmmuRegId          = 0x000;
+        constexpr size_t SmmuRegInvalidate  = 0x008;
         constexpr size_t SmmuRegStreamTable = 0x100;
         constexpr u32    SmmuId             = 0x54325331; /* "T2S1" */
 
@@ -43,6 +44,15 @@ namespace ams::kern::board::qemu::virt {
             if (g_smmu != nullptr) {
                 cpu::DataSynchronizationBarrierInnerShareable();
                 *reinterpret_cast<volatile u64 *>(g_smmu + SmmuRegStreamTable + device * sizeof(u64)) = value;
+                cpu::DataSynchronizationBarrierInnerShareable();
+            }
+        }
+
+        /* Tell the translation unit which devices' tables changed (models that mirror them, such as the ADSP's bus). */
+        ALWAYS_INLINE void InvalidateTranslations(u64 devices) {
+            if (g_smmu != nullptr && devices != 0) {
+                cpu::DataSynchronizationBarrierInnerShareable();
+                *reinterpret_cast<volatile u64 *>(g_smmu + SmmuRegInvalidate) = devices;
                 cpu::DataSynchronizationBarrierInnerShareable();
             }
         }
@@ -192,7 +202,7 @@ namespace ams::kern::board::qemu::virt {
                 }
             }
         }
-        cpu::DataSynchronizationBarrierInnerShareable();
+        InvalidateTranslations(m_attached_device);
     }
 
     Result KDevicePageTable::Map(KProcessPageTable *page_table, KProcessAddress process_address, size_t size, KDeviceVirtualAddress device_address, ams::svc::MemoryPermission device_perm, bool is_aligned, bool is_io) {
@@ -223,7 +233,7 @@ namespace ams::kern::board::qemu::virt {
             mapped += range.GetSize();
         }
 
-        cpu::DataSynchronizationBarrierInnerShareable();
+        InvalidateTranslations(m_attached_device);
         R_SUCCEED();
     }
 

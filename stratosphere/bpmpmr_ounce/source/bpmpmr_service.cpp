@@ -85,6 +85,34 @@ namespace ams::bpmpmr {
             os::SignalSystemEvent(std::addressof(g_state_table_event));
         }
 
+        /*
+         * The emulator's clock and reset port: on hardware the BPMP applies
+         * these changes to the clock and reset controller; here device models
+         * that need them (the ADSP's reset) watch this paravirtual port.
+         */
+        constexpr dd::PhysicalAddress ResetPortPhysicalAddress = 0x12010000;
+        enum ResetPortOp : u32 {
+            ResetPortOp_AssertReset   = 1,
+            ResetPortOp_DeassertReset = 2,
+            ResetPortOp_EnableClock   = 3,
+            ResetPortOp_DisableClock  = 4,
+            ResetPortOp_EnablePower   = 5,
+            ResetPortOp_DisablePower  = 6,
+        };
+
+        void NotifyResetPort(u32 device_code, ResetPortOp op) {
+            static constinit uintptr_t s_port = 0;
+            std::scoped_lock lk(g_lock);
+            if (s_port == 0) {
+                s_port = dd::QueryIoMapping(ResetPortPhysicalAddress, 0x1000);
+                if (s_port == 0) {
+                    return;
+                }
+            }
+            *reinterpret_cast<volatile u32 *>(s_port + 0x0) = device_code;
+            *reinterpret_cast<volatile u32 *>(s_port + 0x4) = op;
+        }
+
     }
 
     void InitializeClkrst() {
@@ -92,12 +120,12 @@ namespace ams::bpmpmr {
     }
 
     /* IClkrstSession. */
-    Result ClkrstSession::EnableClock()   { Log("[clkrst] %08x EnableClock\n", m_device_code);   GetState(m_device_code).clock_enabled  = true;  SignalStateChanged(); R_SUCCEED(); }
-    Result ClkrstSession::DisableClock()  { Log("[clkrst] %08x DisableClock\n", m_device_code);  GetState(m_device_code).clock_enabled  = false; SignalStateChanged(); R_SUCCEED(); }
-    Result ClkrstSession::AssertReset()   { Log("[clkrst] %08x AssertReset\n", m_device_code);   GetState(m_device_code).reset_asserted = true;  SignalStateChanged(); R_SUCCEED(); }
-    Result ClkrstSession::DeassertReset() { Log("[clkrst] %08x DeassertReset\n", m_device_code); GetState(m_device_code).reset_asserted = false; SignalStateChanged(); R_SUCCEED(); }
-    Result ClkrstSession::EnablePower()   { Log("[clkrst] %08x EnablePower\n", m_device_code);   GetState(m_device_code).power_enabled  = true;  SignalStateChanged(); R_SUCCEED(); }
-    Result ClkrstSession::DisablePower()  { Log("[clkrst] %08x DisablePower\n", m_device_code);  GetState(m_device_code).power_enabled  = false; SignalStateChanged(); R_SUCCEED(); }
+    Result ClkrstSession::EnableClock()   { Log("[clkrst] %08x EnableClock\n", m_device_code);   GetState(m_device_code).clock_enabled  = true;  SignalStateChanged(); NotifyResetPort(m_device_code, ResetPortOp_EnableClock); R_SUCCEED(); }
+    Result ClkrstSession::DisableClock()  { Log("[clkrst] %08x DisableClock\n", m_device_code);  GetState(m_device_code).clock_enabled  = false; SignalStateChanged(); NotifyResetPort(m_device_code, ResetPortOp_DisableClock); R_SUCCEED(); }
+    Result ClkrstSession::AssertReset()   { Log("[clkrst] %08x AssertReset\n", m_device_code);   GetState(m_device_code).reset_asserted = true;  SignalStateChanged(); NotifyResetPort(m_device_code, ResetPortOp_AssertReset); R_SUCCEED(); }
+    Result ClkrstSession::DeassertReset() { Log("[clkrst] %08x DeassertReset\n", m_device_code); GetState(m_device_code).reset_asserted = false; SignalStateChanged(); NotifyResetPort(m_device_code, ResetPortOp_DeassertReset); R_SUCCEED(); }
+    Result ClkrstSession::EnablePower()   { Log("[clkrst] %08x EnablePower\n", m_device_code);   GetState(m_device_code).power_enabled  = true;  SignalStateChanged(); NotifyResetPort(m_device_code, ResetPortOp_EnablePower); R_SUCCEED(); }
+    Result ClkrstSession::DisablePower()  { Log("[clkrst] %08x DisablePower\n", m_device_code);  GetState(m_device_code).power_enabled  = false; SignalStateChanged(); NotifyResetPort(m_device_code, ResetPortOp_DisablePower); R_SUCCEED(); }
 
     Result ClkrstSession::GetModuleState(sf::Out<ModuleState> out) {
         out.SetValue(GetState(m_device_code));
