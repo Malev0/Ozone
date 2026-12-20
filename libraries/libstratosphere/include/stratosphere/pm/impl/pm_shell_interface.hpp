@@ -19,6 +19,23 @@
 #include <stratosphere/pm/pm_types.hpp>
 #include <stratosphere/sf.hpp>
 
+namespace ams::pm::impl {
+
+    /*
+     * pm:shell 11, LaunchProgramWithAttribute ([19.0.0+], Switch 2 only).
+     * Its in-data as pgl sends it on 23.0.1: launch flags, a word that is
+     * zero in every call seen (taken to be the attribute), then the
+     * program location, as LaunchProgram's.
+     */
+    struct LaunchProgramWithAttributeArgs {
+        u32 flags;
+        u32 attribute;
+        ncm::ProgramLocation loc;
+    };
+    static_assert(sizeof(LaunchProgramWithAttributeArgs) == 0x18 && util::is_pod<LaunchProgramWithAttributeArgs>::value);
+
+}
+
 #define AMS_PM_I_SHELL_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                               \
     AMS_SF_METHOD_INFO(C, H,  0,    Result, LaunchProgram,                                   (sf::Out<os::ProcessId> out_process_id, const ncm::ProgramLocation &loc, u32 flags), (out_process_id, loc, flags))                     \
     AMS_SF_METHOD_INFO(C, H,  1,    Result, TerminateProcess,                                (os::ProcessId process_id),                                                          (process_id))                                     \
@@ -31,6 +48,7 @@
     AMS_SF_METHOD_INFO(C, H,  8,    Result, BoostApplicationThreadResourceLimit,             (),                                                                                  ())                                               \
     AMS_SF_METHOD_INFO(C, H,  9,    void,   GetBootFinishedEventHandle,                      (sf::OutCopyHandle out),                                                             (out),                        hos::Version_8_0_0) \
     AMS_SF_METHOD_INFO(C, H, 10,    Result, BoostSystemThreadResourceLimit,                  (),                                                                                  ())                                               \
+    AMS_SF_METHOD_INFO(C, H, 11,    Result, LaunchProgramWithAttribute,                      (sf::Out<os::ProcessId> out_process_id, const pm::impl::LaunchProgramWithAttributeArgs &args), (out_process_id, args), hos::Version_19_0_0) \
     AMS_SF_METHOD_INFO(C, H, 12,    Result, GetProcessId,                                    (sf::Out<os::ProcessId> out, ncm::ProgramId program_id),                             (out, program_id))
 
 AMS_SF_DEFINE_INTERFACE(ams::pm::impl, IShellInterface, AMS_PM_I_SHELL_INTERFACE_INTERFACE_INFO, 0x387D60C0)

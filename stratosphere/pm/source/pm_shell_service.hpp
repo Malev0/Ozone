@@ -35,6 +35,7 @@ namespace ams::pm {
             void   GetBootFinishedEventHandle(sf::OutCopyHandle out);
             Result BoostSystemThreadResourceLimit();
             Result GetProcessId(sf::Out<os::ProcessId> out, ncm::ProgramId program_id);
+            Result LaunchProgramWithAttribute(sf::Out<os::ProcessId> out_process_id, const pm::impl::LaunchProgramWithAttributeArgs &args);
     };
     static_assert(pm::impl::IsIShellInterface<ShellService>);
 

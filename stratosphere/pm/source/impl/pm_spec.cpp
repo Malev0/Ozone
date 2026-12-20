@@ -420,6 +420,16 @@ namespace ams::pm::impl {
             std::scoped_lock lk(g_system_memory_boost_lock);
             R_ABORT_UNLESS(BoostSystemMemoryResourceLimitLocked(g_system_memory_boost_size, OunceInitialUnsafeReserve));
         }
+        {
+            /* Switch 2 runs about 75 system processes by the time HOME starts, and their threads  */
+            /* pass the 608 a system pool gets before pm:shell BoostSystemThreadResourceLimit: fatal */
+            /* (one of the last to start) then fails svcCreateThread with LimitReached. Nothing in   */
+            /* the dump is seen calling the boost before that, so grant the extra system and applet */
+            /* threads at start-up. A later boost finds nothing left to add.                       */
+            std::scoped_lock lk(g_resource_limit_lock);
+            R_ABORT_UNLESS(BoostThreadResourceLimitLocked(ResourceLimitGroup_Applet));
+            R_ABORT_UNLESS(BoostThreadResourceLimitLocked(ResourceLimitGroup_System));
+        }
         #endif
 
         R_SUCCEED();

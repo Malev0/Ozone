@@ -98,6 +98,15 @@ namespace ams::pm {
         R_RETURN(impl::BoostSystemThreadResourceLimit());
     }
 
+    Result ShellService::LaunchProgramWithAttribute(sf::Out<os::ProcessId> out_process_id, const pm::impl::LaunchProgramWithAttributeArgs &args) {
+        if (args.attribute != 0) {
+            char message[96];
+            const int length = util::TSNPrintf(message, sizeof(message), "[pm] LaunchProgramWithAttribute(%016" PRIx64 ") attribute 0x%08x ignored\n", static_cast<u64>(args.loc.program_id), args.attribute);
+            svc::OutputDebugString(message, length);
+        }
+        R_RETURN(pm::shell::LaunchProgram(out_process_id.GetPointer(), args.loc, args.flags));
+    }
+
     Result ShellService::GetProcessId(sf::Out<os::ProcessId> out, ncm::ProgramId program_id) {
         R_RETURN(impl::GetProcessId(out.GetPointer(), program_id));
     }
