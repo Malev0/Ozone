@@ -21,7 +21,7 @@ namespace ams::kern::init {
     /* Constexpr counts. */
     constexpr size_t SlabCountKProcess                = 80;
     constexpr size_t SlabCountKThread                 = 800;
-    constexpr size_t SlabCountKEvent                  = 900;
+    constexpr size_t SlabCountKEvent                  = 2700;
     constexpr size_t SlabCountKInterruptEvent         = 100;
     constexpr size_t SlabCountKPort                   = 384;
     constexpr size_t SlabCountKSharedMemory           = 80;
