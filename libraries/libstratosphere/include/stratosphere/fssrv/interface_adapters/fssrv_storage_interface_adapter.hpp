@@ -36,6 +36,8 @@ namespace ams::fssrv::impl {
             std::shared_ptr<fs::IStorage> m_base_storage;
         public:
             explicit StorageInterfaceAdapter(std::shared_ptr<fs::IStorage> &&storage) : m_base_storage(std::move(storage)) { /* ... */ }
+        protected:
+            fs::IStorage *GetBaseStorage() const { return m_base_storage.get(); }
         public:
             /* Command API. */
             Result Read(s64 offset, const ams::sf::OutNonSecureBuffer &buffer, s64 size);
@@ -50,7 +52,7 @@ namespace ams::fssrv::impl {
     class StorageInterfaceAdapterForBatchRead : public StorageInterfaceAdapter {
         NON_COPYABLE(StorageInterfaceAdapterForBatchRead);
         public:
-            explicit StorageInterfaceAdapterForBatchRead(std::shared_ptr<fs::IStorageForBatchRead> &&storage) : StorageInterfaceAdapter(storage) { /* ... */ }
+            explicit StorageInterfaceAdapterForBatchRead(std::shared_ptr<fs::IStorage> &&storage) : StorageInterfaceAdapter(std::move(storage)) { /* ... */ }
         public:
             /* Command API. */
             Result BatchRead(const ams::sf::OutNonSecureBuffer &out0, const ams::sf::OutNonSecureBuffer &out1, const ams::sf::OutNonSecureBuffer &out2, const ams::sf::OutNonSecureBuffer &out3, const ams::sf::OutNonSecureBuffer &out4, const ams::sf::OutNonSecureBuffer &out5, const ams::sf::OutNonSecureBuffer &out6, const ams::sf::InBuffer &in);

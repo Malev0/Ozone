@@ -384,6 +384,11 @@ namespace ams::kern {
                 return this->GetImpl().GetPhysicalAddress(out, virt_addr);
             }
         public:
+            /* Debug tracing only: translate without taking the table lock, for callers that may hold it. */
+            bool GetPhysicalAddressForTrace(KPhysicalAddress *out, KProcessAddress virt_addr) const {
+                return this->GetImpl().GetPhysicalAddress(out, virt_addr);
+            }
+
             bool GetPhysicalAddress(KPhysicalAddress *out, KProcessAddress virt_addr) const {
                 /* Validate pre-conditions. */
                 MESOSPHERE_AUDIT(!this->IsLockedByCurrentThread());

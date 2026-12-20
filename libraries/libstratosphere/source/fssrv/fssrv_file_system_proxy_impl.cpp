@@ -437,8 +437,59 @@ namespace ams::fssrv {
 
     /* ... */
 
+    namespace {
+
+        /* The caller's program and where it was installed, from the program registry. */
+        Result GetCallerProgram(ncm::ProgramId *out_id, ncm::StorageId *out_storage, u64 process_id) {
+            std::shared_ptr<impl::ProgramInfo> info;
+            R_TRY(GetProgramInfoByProcessId(std::addressof(info), process_id));
+            *out_id      = info->GetProgramId();
+            *out_storage = info->GetStorageId();
+            R_SUCCEED();
+        }
+
+        /* A program's RomFS. TODO FS-REIMPL: NcaFileSystemService::OpenDataStorage mounts the     */
+        /* program NCA's data section; the content source stands in for the NCA layer.             */
+        Result OpenProgramRomFs(std::shared_ptr<fs::IStorage> *out, ncm::ProgramId program_id, ncm::StorageId storage_id) {
+            auto *source = emu::GetContentSource();
+            R_UNLESS(source != nullptr, fs::ResultTargetNotFound());
+            std::unique_ptr<fs::fsa::IFile> file;
+            R_TRY(source->OpenDataFile(std::addressof(file), ncm::DataId{program_id.value}, storage_id));
+            auto storage = fssystem::AllocateShared<fs::FileStorage>(std::move(file));
+            R_UNLESS(storage != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+            *out = std::move(storage);
+            R_SUCCEED();
+        }
+
+        template<typename Interface, typename Adapter>
+        Result WrapRomFs(ams::sf::Out<ams::sf::SharedPointer<Interface>> &out, ncm::ProgramId program_id, ncm::StorageId storage_id) {
+            std::shared_ptr<fs::IStorage> storage;
+            R_TRY(OpenProgramRomFs(std::addressof(storage), program_id, storage_id));
+            auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<Interface, Adapter>(std::move(storage));
+            R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+            *out = std::move(object);
+            R_SUCCEED();
+        }
+
+    }
+
     Result FileSystemProxyImpl::OpenDataStorageByCurrentProcess(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out) {
-        R_RETURN(NotImplementedForEmulator("OpenDataStorageByCurrentProcess"));
+        ncm::ProgramId program_id;
+        ncm::StorageId storage_id;
+        R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        R_RETURN((WrapRomFs<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, program_id, storage_id)));
+    }
+
+    Result FileSystemProxyImpl::OpenDataStorageByCurrentProcessForBatchRead(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageForBatchRead>> out) {
+        ncm::ProgramId program_id;
+        ncm::StorageId storage_id;
+        R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        R_RETURN((WrapRomFs<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, program_id, storage_id)));
+    }
+
+    Result FileSystemProxyImpl::OpenDataStorageByProgramIdForBatchRead(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageForBatchRead>> out, ncm::ProgramId program_id) {
+        /* TODO FS-REIMPL: check the caller may open other programs' data. */
+        R_RETURN((WrapRomFs<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, program_id, ncm::StorageId::BuiltInSystem)));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByProgramId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, ncm::ProgramId program_id) {

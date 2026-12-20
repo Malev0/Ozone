@@ -145,6 +145,7 @@ namespace ams::pm::impl {
             case svc::ProcessState_Terminated:
                 /* Unlink from multi wait. */
                 os::UnlinkMultiWaitHolder(process_info->GetMultiWaitHolder());
+                --m_process_count;
 
                 /* Free process resources. */
                 process_info->Cleanup();

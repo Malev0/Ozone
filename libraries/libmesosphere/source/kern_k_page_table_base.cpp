@@ -1757,14 +1757,31 @@ namespace ams::kern {
         KMemoryPermission old_perm;
         KMemoryAttribute old_attr;
         size_t num_allocator_blocks;
-        /* GPU eligibility is metadata. It does not pin pages or change CPU cacheability. */
-        const u32 AttributeTestMask = ~(KMemoryAttribute_SetMask | KMemoryAttribute_DeviceShared | (mask & GpuSharable));
+        /* GPU eligibility and GPU mapping are metadata, like DeviceShared: they do not block a  */
+        /* cacheability change. HOME marks a buffer GPU sharable with svc 0x80, maps it on the   */
+        /* GPU (GpuShared), then makes it uncached with SetMemoryAttribute.                       */
+        constexpr u32 GpuShared = ams::svc::MemoryAttribute_GpuShared;
+        const u32 AttributeTestMask = ~(KMemoryAttribute_SetMask | KMemoryAttribute_DeviceShared | GpuSharable | GpuShared);
         const u32 state_test_mask = ((mask & (KMemoryAttribute_Uncached | GpuSharable)) ? static_cast<u32>(KMemoryState_FlagCanChangeAttribute) : 0) | ((mask & KMemoryAttribute_PermissionLocked) ? static_cast<u32>(KMemoryState_FlagCanPermissionLock) : 0);
-        R_TRY(this->CheckMemoryState(std::addressof(old_state), std::addressof(old_perm), std::addressof(old_attr), std::addressof(num_allocator_blocks),
-                                     addr, size,
-                                     state_test_mask, state_test_mask,
-                                     KMemoryPermission_None, KMemoryPermission_None,
-                                     AttributeTestMask, KMemoryAttribute_None, ~AttributeTestMask));
+        {
+            const Result check = this->CheckMemoryState(std::addressof(old_state), std::addressof(old_perm), std::addressof(old_attr), std::addressof(num_allocator_blocks),
+                                                        addr, size,
+                                                        state_test_mask, state_test_mask,
+                                                        KMemoryPermission_None, KMemoryPermission_None,
+                                                        AttributeTestMask, KMemoryAttribute_None, ~AttributeTestMask);
+            #if defined(MESOSPHERE_BUILD_FOR_DEBUGGING)
+            if (R_FAILED(check)) {
+                /* Research aid: which state or attribute the firmware expects to be changeable. */
+                for (auto it = m_memory_block_manager.FindIterator(addr); it != m_memory_block_manager.end() && it->GetAddress() < GetInteger(addr) + size; ++it) {
+                    const KMemoryInfo info = it->GetMemoryInfo();
+                    MESOSPHERE_LOG("SetMemoryAttribute(%016lx, %lx, mask %x, attr %x) for %s failed %08x: block %016lx+%lx state %08x perm %02x attr %02x\n",
+                                   GetInteger(addr), size, mask, attr, GetCurrentProcess().GetName(), check.GetValue(),
+                                   info.GetAddress(), info.GetSize(), static_cast<u32>(info.GetState()), static_cast<u32>(info.GetPermission()), static_cast<u32>(info.GetAttribute()));
+                }
+            }
+            #endif
+            R_TRY(check);
+        }
 
         /* Create an update allocator. */
         Result allocator_result;

@@ -74,9 +74,19 @@ namespace ams::fssrv::impl {
     }
     
     Result StorageInterfaceAdapterForBatchRead::BatchRead(const ams::sf::OutNonSecureBuffer &out0, const ams::sf::OutNonSecureBuffer &out1, const ams::sf::OutNonSecureBuffer &out2, const ams::sf::OutNonSecureBuffer &out3, const ams::sf::OutNonSecureBuffer &out4, const ams::sf::OutNonSecureBuffer &out5, const ams::sf::OutNonSecureBuffer &out6, const ams::sf::InBuffer &in)  {
-        /* TODO */
-        AMS_UNUSED(out0, out1, out2, out3, out4, out5, out6, in);
-        R_THROW(fs::ResultUnsupportedOperation());
+        /* The input holds up to seven absolute offsets; each output receives the eight bytes at */
+        /* the matching offset. Outputs without a buffer end the batch.                          */
+        const ams::sf::OutNonSecureBuffer *outs[] = { std::addressof(out0), std::addressof(out1), std::addressof(out2), std::addressof(out3), std::addressof(out4), std::addressof(out5), std::addressof(out6) };
+        const s64 *offsets = reinterpret_cast<const s64 *>(in.GetPointer());
+        const size_t count = std::min<size_t>(util::size(outs), in.GetSize() / sizeof(s64));
+        for (size_t i = 0; i < count; ++i) {
+            if (outs[i]->GetSize() == 0) {
+                break;
+            }
+            R_UNLESS(offsets[i] >= 0, fs::ResultInvalidOffset());
+            R_TRY(this->GetBaseStorage()->Read(offsets[i], outs[i]->GetPointer(), outs[i]->GetSize()));
+        }
+        R_SUCCEED();
     }
 
 }

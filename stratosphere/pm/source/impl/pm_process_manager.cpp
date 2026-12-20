@@ -67,8 +67,16 @@ namespace ams::pm::impl {
         #undef GET_FLAG_MASK
 
         /* Process Tracking globals. */
-        constinit ProcessTracker g_process_tracker;
-        alignas(os::ThreadStackAlignment) constinit u8 g_process_track_thread_stack[8_KB];
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        /* Each tracker waits on at most 64 kernel handles. Ounce can
+         * have more live processes than fit in one wait. */
+        constexpr size_t ProcessTrackerCount = 2;
+        constinit os::SdkMutex g_process_tracker_selection_lock;
+        #else
+        constexpr size_t ProcessTrackerCount = 1;
+        #endif
+        constinit ProcessTracker g_process_trackers[ProcessTrackerCount];
+        alignas(os::ThreadStackAlignment) constinit u8 g_process_track_thread_stacks[ProcessTrackerCount][8_KB];
 
         /* Global events. */
         constinit os::SystemEventType g_hook_to_create_process_event;
@@ -245,11 +253,10 @@ namespace ams::pm::impl {
         /* Initialize resource limits. */
         R_TRY(InitializeSpec());
 
-        /* Initialize the process tracker. */
-        g_process_tracker.Initialize(g_process_track_thread_stack, sizeof(g_process_track_thread_stack));
-
-        /* Start the process tracker thread. */
-        g_process_tracker.StartThread();
+        for (size_t i = 0; i < ProcessTrackerCount; ++i) {
+            g_process_trackers[i].Initialize(g_process_track_thread_stacks[i], sizeof(g_process_track_thread_stacks[i]));
+            g_process_trackers[i].StartThread();
+        }
 
         R_SUCCEED();
     }
@@ -260,8 +267,18 @@ namespace ams::pm::impl {
         ProcessInfo *process_info = nullptr;
         R_TRY(LaunchProgramImpl(std::addressof(process_info), out_process_id, loc, flags, ProcessAttributes_Nx));
 
-        /* Register the process info with the tracker. */
-        g_process_tracker.QueueEntry(process_info);
+        /* QueueEntry waits for the tracker to update its count. Keep
+         * selection and registration together for concurrent launches. */
+        auto *tracker = std::addressof(g_process_trackers[0]);
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        std::scoped_lock lk(g_process_tracker_selection_lock);
+        for (auto &candidate : g_process_trackers) {
+            if (candidate.GetProcessCount() < tracker->GetProcessCount()) {
+                tracker = std::addressof(candidate);
+            }
+        }
+        #endif
+        tracker->QueueEntry(process_info);
         R_SUCCEED();
     }
 

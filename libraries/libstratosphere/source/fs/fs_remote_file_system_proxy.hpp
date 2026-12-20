@@ -283,6 +283,14 @@ namespace ams::fs {
                 AMS_ABORT("TODO");
             }
 
+            Result OpenDataStorageByCurrentProcessForBatchRead(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageForBatchRead>> out) {
+                AMS_ABORT("TODO");
+            }
+
+            Result OpenDataStorageByProgramIdForBatchRead(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageForBatchRead>> out, ncm::ProgramId program_id) {
+                AMS_ABORT("TODO");
+            }
+
             Result OpenDataFileSystemWithProgramIndex(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 index) {
                 AMS_ABORT("TODO");
             }

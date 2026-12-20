@@ -22,7 +22,13 @@ namespace ams::ldr {
         AMS_CONSTINIT_SINGLETON_TRAITS(RoManager);
         public:
             static constexpr PinId InvalidPinId = {};
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            /* Match PM's ProcessInfo capacity. System modules and applets
+             * can occupy more than 64 pins at the same time on Ounce. */
+            static constexpr int ProcessCount = 0x60;
+            #else
             static constexpr int ProcessCount = 0x40;
+            #endif
             static constexpr int NsoCount     = 0x20;
         private:
             struct NsoInfo {

@@ -506,6 +506,21 @@ namespace ams::kern {
                     MESOSPHERE_RELEASE_LOG("[ipc] %s %s %s: %08x %08x | %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
                                            client.GetName(), dir, server.GetName(), msg[0], msg[1], msg[2], msg[3], msg[4], msg[5],
                                            msg[6], msg[7], msg[8], msg[9], msg[10], msg[11], msg[12], msg[13]);
+                    /* For a request with one send buffer (such as an nvdrv Open path), show its first bytes. */
+                    const u32 num_send = (msg[0] >> 20) & 0xF, num_static = (msg[0] >> 16) & 0xF;
+                    const size_t desc_offset = 2 + ((msg[1] >> 31) ? (1 + 2 * ((msg[2] >> 1) & 0xF) + ((msg[2] >> 5) & 0xF) + ((msg[2] & 1) ? 2 : 0)) : 0) + 2 * num_static;
+                    if (dir[0] == '-' && num_send == 1 && desc_offset + 3 <= 14) {
+                        const u32 *d = msg + desc_offset;
+                        const size_t size = d[0] | (static_cast<size_t>((d[2] >> 24) & 0xF) << 32);
+                        const uintptr_t addr = d[1] | (static_cast<uintptr_t>((d[2] >> 28) & 0xF) << 32) | (static_cast<uintptr_t>((d[2] >> 2) & 0x7) << 36);
+                        char buf[33] = {};
+                        KPhysicalAddress phys;
+                        if (size > 0 && client.GetPageTable().GetPhysicalAddressForTrace(std::addressof(phys), addr) && [&] { const KMemoryRegion *region = nullptr; return KMemoryLayout::IsLinearMappedPhysicalAddress(region, phys); }()) {
+                            std::memcpy(buf, GetVoidPointer(KMemoryLayout::GetLinearVirtualAddress(phys)), std::min<size_t>({ size, 32, PageSize - (addr & (PageSize - 1)) }));
+                            for (auto &c : buf) { if (c != 0 && (c < 0x20 || c > 0x7e)) { c = '.'; } }
+                            MESOSPHERE_RELEASE_LOG("[ipc]   buffer %lx+%lx: \"%s\"\n", addr, size, buf);
+                        }
+                    }
                     break;
                 }
             }

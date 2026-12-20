@@ -299,6 +299,10 @@ namespace ams::kern::arch::arm64 {
                 return m_page_table.CountPageTables();
             }
 
+            bool GetPhysicalAddressForTrace(KPhysicalAddress *out, KProcessAddress address) const {
+                return m_page_table.GetPhysicalAddressForTrace(out, address);
+            }
+
             bool GetPhysicalAddress(KPhysicalAddress *out, KProcessAddress address) const {
                 return m_page_table.GetPhysicalAddress(out, address);
             }

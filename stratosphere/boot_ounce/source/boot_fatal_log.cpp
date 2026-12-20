@@ -65,7 +65,7 @@ namespace ams::boot::fatal_log {
 
         /* After the boot settles, ask the debug kernel for every thread's state and call */
         /* stack, so threads stuck waiting on a service or device show where they wait.    */
-        constexpr TimeSpan ThreadDumpDelay = TimeSpan::FromSeconds(30);
+        constexpr TimeSpan ThreadDumpDelay = TimeSpan::FromSeconds(75);
 
         alignas(os::ThreadStackAlignment) constinit u8 g_dump_thread_stack[0x2000];
         constinit os::ThreadType g_dump_thread;
@@ -84,11 +84,20 @@ namespace ams::boot::fatal_log {
         R_TRY(os::CreateThread(std::addressof(g_dump_thread), DumpThreadsAfterDelay, nullptr, g_dump_thread_stack, sizeof(g_dump_thread_stack), os::LowestThreadPriority));
         os::StartThread(std::addressof(g_dump_thread));
 
+        #if defined(AMS_OUNCE_BOOT_THREAD_DUMP_ONLY)
+        /* Leave fatal:u to the firmware's fatal, so the boot matches a normal one. */
+        R_SUCCEED();
+        #else
         R_RETURN(g_server_manager.RegisterObjectForServer(g_service.GetShared(), ServiceName, MaxSessions));
+        #endif
     }
 
     void Loop() {
+        #if defined(AMS_OUNCE_BOOT_THREAD_DUMP_ONLY)
+        os::WaitThread(std::addressof(g_dump_thread));
+        #else
         g_server_manager.LoopProcess();
+        #endif
     }
 
 }

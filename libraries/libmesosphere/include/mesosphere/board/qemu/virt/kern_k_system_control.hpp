@@ -22,11 +22,15 @@ namespace ams::kern::board::qemu::virt {
     class KSystemControl : public KSystemControlBase {
         public:
             /* Provisional pool sizes for the 4 GiB virt layout. SVC 0x90 draws from
-             * SystemNonSecure independently of the application pool used by 0x48. */
+             * SystemNonSecure independently of the application pool used by 0x48.
+             * The console has 12 GiB and its real split is not known. The applet pool
+             * must hold HOME (a 328 MiB heap block on top of its code) and Overlay
+             * (a 154 MiB heap) together, so it takes memory from the application pool,
+             * which nothing uses until a game runs. */
             class Init : public KSystemControlBase::Init {
                 public:
-                    static size_t GetApplicationPoolSize() { return 1_GB; }
-                    static size_t GetAppletPoolSize() { return 512_MB; }
+                    static size_t GetApplicationPoolSize() { return 768_MB; }
+                    static size_t GetAppletPoolSize() { return 1536_MB; }
                     static size_t GetMinimumNonSecureSystemPoolSize() { return 256_MB; }
             };
         public:
