@@ -67,6 +67,7 @@ namespace ams::sm {
                 R_SUCCEED();
             }
 
+            #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             /* Atmosphere commands. */
             Result AtmosphereInstallMitm(tipc::OutMoveHandle srv_h, tipc::OutMoveHandle qry_h, ServiceName service) {
                 R_UNLESS(m_initialized, sm::ResultInvalidClient());
@@ -127,6 +128,7 @@ namespace ams::sm {
 
                 R_RETURN(impl::WaitService(service));
             }
+            #endif
         #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
         private:
             Result RegisterServiceInSpace(tipc::OutMoveHandle out_h, u32 space_set, ServiceName service, u32 max_sessions, bool is_light);
