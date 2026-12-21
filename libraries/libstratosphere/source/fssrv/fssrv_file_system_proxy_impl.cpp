@@ -613,7 +613,7 @@ namespace ams::fssrv {
     }
 
     /* [19.0.0+]/[20.0.0+]: signalled once a device is ready again after sleep.
-     * The emulated devices never sleep, so the events are never signalled. */
+     * The emulated devices never sleep, so the events are always signalled. */
     Result FileSystemProxyImpl::OpenSdCardAwakenReadyEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
         auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IEventNotifier, emu::EventNotifier>(emu::EventNotifierKind::SdCardAwakenReady);
         R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
