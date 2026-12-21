@@ -30,12 +30,11 @@
     AMS_TIPC_METHOD_INFO(C, H,     3, Result, UnregisterService,                (sm::ServiceName service),                                                                        (service))
 #endif
 
-#define AMS_SM_I_USER_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                        \
-    AMS_TIPC_METHOD_INFO(C, H,     0, Result, RegisterClient,                   (const tipc::ClientProcessId client_process_id),                                                  (client_process_id))                      \
-    AMS_TIPC_METHOD_INFO(C, H,     1, Result, GetServiceHandle,                 (tipc::OutMoveHandle out_h, sm::ServiceName service),                                             (out_h, service))                         \
-    AMS_SM_I_USER_REGISTER_SERVICE(C, H)                                                                                                                                                                                    \
-    AMS_SM_I_USER_UNREGISTER_SERVICE(C, H)                                                                                                                                                                                  \
-    AMS_TIPC_METHOD_INFO(C, H,     4, Result, DetachClient,                     (const tipc::ClientProcessId client_process_id),                                                  (client_process_id))                      \
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+/* Stock sm has none of the Atmosphere commands. */
+#define AMS_SM_I_USER_ATMOSPHERE_EXTENSIONS(C, H)
+#else
+#define AMS_SM_I_USER_ATMOSPHERE_EXTENSIONS(C, H) \
     AMS_TIPC_METHOD_INFO(C, H, 65000, Result, AtmosphereInstallMitm,            (tipc::OutMoveHandle srv_h, tipc::OutMoveHandle qry_h, sm::ServiceName service),                  (srv_h, qry_h, service))                  \
     AMS_TIPC_METHOD_INFO(C, H, 65001, Result, AtmosphereUninstallMitm,          (sm::ServiceName service),                                                                        (service))                                \
     AMS_TIPC_METHOD_INFO(C, H, 65003, Result, AtmosphereAcknowledgeMitmSession, (tipc::Out<sm::MitmProcessInfo> client_info, tipc::OutMoveHandle fwd_h, sm::ServiceName service), (client_info, fwd_h, service))            \
@@ -45,5 +44,14 @@
     AMS_TIPC_METHOD_INFO(C, H, 65007, Result, AtmosphereClearFutureMitm,        (sm::ServiceName service),                                                                        (service))                                \
     AMS_TIPC_METHOD_INFO(C, H, 65100, Result, AtmosphereHasService,             (tipc::Out<bool> out, sm::ServiceName service),                                                   (out, service))                           \
     AMS_TIPC_METHOD_INFO(C, H, 65101, Result, AtmosphereWaitService,            (sm::ServiceName service),                                                                        (service))
+#endif
+
+#define AMS_SM_I_USER_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                        \
+    AMS_TIPC_METHOD_INFO(C, H,     0, Result, RegisterClient,                   (const tipc::ClientProcessId client_process_id),                                                  (client_process_id))                      \
+    AMS_TIPC_METHOD_INFO(C, H,     1, Result, GetServiceHandle,                 (tipc::OutMoveHandle out_h, sm::ServiceName service),                                             (out_h, service))                         \
+    AMS_SM_I_USER_REGISTER_SERVICE(C, H)                                                                                                                                                                                    \
+    AMS_SM_I_USER_UNREGISTER_SERVICE(C, H)                                                                                                                                                                                  \
+    AMS_TIPC_METHOD_INFO(C, H,     4, Result, DetachClient,                     (const tipc::ClientProcessId client_process_id),                                                  (client_process_id))                      \
+    AMS_SM_I_USER_ATMOSPHERE_EXTENSIONS(C, H)
 
 AMS_TIPC_DEFINE_INTERFACE(ams::sm::impl, IUserInterface, AMS_SM_I_USER_INTERFACE_INTERFACE_INFO)

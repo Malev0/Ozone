@@ -26,7 +26,13 @@ namespace ams::sm::manager {
     /* Manager API. */
     Result RegisterProcess(os::ProcessId process_id, ncm::ProgramId program_id, cfg::OverrideStatus status, const void *acid, size_t acid_size, const void *aci, size_t aci_size) {
         static_assert(sizeof(status) == sizeof(CfgOverrideStatus), "CfgOverrideStatus definition");
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        /* Stock sm:m RegisterProcess takes neither a program id nor an override status. */
+        AMS_UNUSED(program_id, status);
+        R_RETURN(smManagerRegisterProcess(static_cast<u64>(process_id), acid, acid_size, aci, aci_size));
+        #else
         R_RETURN(smManagerAtmosphereRegisterProcess(static_cast<u64>(process_id), static_cast<u64>(program_id), reinterpret_cast<const CfgOverrideStatus *>(std::addressof(status)), acid, acid_size, aci, aci_size));
+        #endif
     }
 
     Result UnregisterProcess(os::ProcessId process_id) {
