@@ -25,10 +25,12 @@ namespace ams::pm {
             Result GetAppletResourceLimitCurrentValue(sf::Out<pm::ResourceLimitValue> out);
             Result GetAppletResourceLimitPeakValue(sf::Out<pm::ResourceLimitValue> out);
 
+            #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             /* Atmosphere extension commands. */
             Result AtmosphereGetProcessId(sf::Out<os::ProcessId> out, ncm::ProgramId program_id);
             Result AtmosphereHasLaunchedBootProgram(sf::Out<bool> out, ncm::ProgramId program_id);
             Result AtmosphereGetProcessInfo(sf::Out<ncm::ProgramLocation> out_loc, sf::Out<cfg::OverrideStatus> out_status, os::ProcessId process_id);
+            #endif
     };
     static_assert(pm::impl::IsIInformationInterface<InformationService>);
 

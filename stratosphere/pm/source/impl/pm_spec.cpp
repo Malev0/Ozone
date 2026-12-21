@@ -89,7 +89,11 @@ namespace ams::pm::impl {
                 [svc::LimitableResource_ThreadCountMax]         = BaseAppletThreads,
                 [svc::LimitableResource_EventCountMax]          = 0,
                 [svc::LimitableResource_TransferMemoryCountMax] = AppletTransferMemories,
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                [svc::LimitableResource_SessionCountMax]        = 5,     /* There is no atmosphere memlet module here. */
+                #else
                 [svc::LimitableResource_SessionCountMax]        = 5 + 1, /* Add a session for atmosphere's memlet system module. */
+                #endif
             },
         };
 

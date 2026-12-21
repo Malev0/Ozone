@@ -37,7 +37,9 @@ namespace ams::pm::impl {
     Result GetProcessId(os::ProcessId *out, ncm::ProgramId program_id);
     Result GetProgramId(ncm::ProgramId *out, os::ProcessId process_id);
     Result GetApplicationProcessId(os::ProcessId *out_process_id);
+    #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
     Result AtmosphereGetProcessInfo(os::NativeHandle *out_process_handle, ncm::ProgramLocation *out_loc, cfg::OverrideStatus *out_status, os::ProcessId process_id);
+    #endif
 
     /* Hook API. */
     Result HookToCreateProcess(os::NativeHandle *out_hook, ncm::ProgramId program_id);

@@ -20,6 +20,7 @@
 
 namespace ams::pm {
 
+    #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
     /* Overrides for libstratosphere pm::info commands. */
     namespace info {
 
@@ -28,6 +29,7 @@ namespace ams::pm {
         }
 
     }
+    #endif
 
     /* Actual command implementations. */
     Result InformationService::GetProgramId(sf::Out<ncm::ProgramId> out, os::ProcessId process_id) {
@@ -42,6 +44,7 @@ namespace ams::pm {
         R_RETURN(impl::GetResourceLimitPeakValue(out.GetPointer(), ResourceLimitGroup_Applet));
     }
 
+    #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
     /* Atmosphere extension commands. */
     Result InformationService::AtmosphereGetProcessId(sf::Out<os::ProcessId> out, ncm::ProgramId program_id) {
         R_RETURN(impl::GetProcessId(out.GetPointer(), program_id));
@@ -56,5 +59,6 @@ namespace ams::pm {
         os::NativeHandle dummy_handle;
         R_RETURN(impl::AtmosphereGetProcessInfo(&dummy_handle, out_loc.GetPointer(), out_status.GetPointer(), process_id));
     }
+    #endif
 
 }

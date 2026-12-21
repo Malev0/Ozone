@@ -186,14 +186,18 @@ namespace ams {
             /* This registers all initial processes explicitly with both fs and sm. */
             pm::RegisterPrivilegedProcesses();
 
+            #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             /* Use our manager extension to tell SM that the FS bug has been worked around. */
             R_ABORT_UNLESS(sm::manager::EndInitialDefers());
+            #endif
 
             /* Wait for the true hos version to be available. */
             hos::InitializeVersionInternal(false);
 
+            #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             /* Now that the true hos version is available, we should once more end defers (alerting sm to the available hos version). */
             R_ABORT_UNLESS(sm::manager::EndInitialDefers());
+            #endif
 
             /* Initialize remaining services we need. */
             R_ABORT_UNLESS(ldrPmInitialize());
