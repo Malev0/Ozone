@@ -38,8 +38,9 @@ namespace ams::boot::virtual_input {
             u32 buttons[2];     /* Left, right. */
             s32 stick[2][2];    /* Left x and y, right x and y. */
             s32 touch[2];
+            u32 rail;           /* Attached to the console: bit 0 left, bit 1 right. */
         };
-        static_assert(sizeof(HostState) == 0x28);
+        static_assert(sizeof(HostState) == 0x2C);
 
         alignas(os::MemoryPageSize) constinit u8 g_work_buffer[0x4000];
 
@@ -58,6 +59,23 @@ namespace ams::boot::virtual_input {
             return out->magic == DeviceMagic;
         }
 
+        Result AttachPad(HiddbgHdlsHandle *out, int side, bool rail) {
+            /* A detached controller stays connected over Bluetooth. */
+            HiddbgHdlsDeviceInfo info = {};
+            info.deviceType         = (side == 0) ? HidDeviceType_JoyLeft2 : HidDeviceType_JoyRight1;
+            info.npadInterfaceType  = rail ? HidNpadInterfaceType_Rail : HidNpadInterfaceType_Bluetooth;
+            info.singleColorBody    = (side == 0) ? 0x42BDEAFF : 0xF58328FF;
+            info.singleColorButtons = 0x101010FF;
+            R_RETURN(::hiddbgAttachHdlsVirtualDevice(out, std::addressof(info)));
+        }
+
+        Result MovePad(HiddbgHdlsHandle *handle, int side, bool rail) {
+            R_TRY(::hiddbgDetachHdlsVirtualDevice(*handle));
+            /* Let hid and its clients see the controller gone. */
+            os::SleepThread(TimeSpan::FromMilliSeconds(300));
+            R_RETURN(AttachPad(handle, side, rail));
+        }
+
         Result Attach(HiddbgHdlsHandle (&handles)[2]) {
             /* The Hdls structures changed in 9.0.0, 12.0.0 and 13.0.0. */
             ::hosversionSet(MAKEHOSVERSION(23, 0, 1));
@@ -66,17 +84,8 @@ namespace ams::boot::virtual_input {
             HiddbgHdlsSessionId session = {};
             R_TRY(::hiddbgAttachHdlsWorkBuffer(std::addressof(session), g_work_buffer, sizeof(g_work_buffer)));
 
-            HiddbgHdlsDeviceInfo info = {};
-            info.npadInterfaceType  = HidNpadInterfaceType_Rail;
-            info.singleColorButtons = 0x101010FF;
-
-            info.deviceType      = HidDeviceType_JoyLeft2;
-            info.singleColorBody = 0x42BDEAFF;
-            R_TRY(::hiddbgAttachHdlsVirtualDevice(std::addressof(handles[0]), std::addressof(info)));
-
-            info.deviceType      = HidDeviceType_JoyRight1;
-            info.singleColorBody = 0xF58328FF;
-            R_RETURN(::hiddbgAttachHdlsVirtualDevice(std::addressof(handles[1]), std::addressof(info)));
+            R_TRY(AttachPad(std::addressof(handles[0]), 0, true));
+            R_RETURN(AttachPad(std::addressof(handles[1]), 1, true));
         }
 
         Result SetPad(HiddbgHdlsHandle handle, const HostState &host_state, int side) {
@@ -118,13 +127,19 @@ namespace ams::boot::virtual_input {
         const uintptr_t registers = dd::QueryIoMapping(DeviceAddress, os::MemoryPageSize);
 
         HostState last = {};
+        last.rail = 3;
         Report("left", SetPad(handles[0], last, 0));
         Report("right", SetPad(handles[1], last, 1));
 
         while (true) {
             if (HostState state; registers != 0 && ReadHostState(std::addressof(state), registers)) {
                 for (int side = 0; side < 2; ++side) {
-                    if (state.buttons[side] != last.buttons[side] || std::memcmp(state.stick[side], last.stick[side], sizeof(state.stick[side])) != 0) {
+                    const bool rail  = (state.rail >> side) & 1;
+                    const bool moved = rail != ((last.rail >> side) & 1);
+                    if (moved) {
+                        Report(rail ? "attach to console" : "detach from console", MovePad(std::addressof(handles[side]), side, rail));
+                    }
+                    if (moved || state.buttons[side] != last.buttons[side] || std::memcmp(state.stick[side], last.stick[side], sizeof(state.stick[side])) != 0) {
                         Report(side == 0 ? "left" : "right", SetPad(handles[side], state, side));
                     }
                 }
