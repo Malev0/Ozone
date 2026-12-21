@@ -17,6 +17,7 @@
 #include <vapours/crypto/impl/crypto_ctr_drbg.hpp>
 #include "spl_device_address_mapper.hpp"
 #include "spl_key_slot_cache.hpp"
+#include "spl_ounce_key_engine.hpp"
 
 namespace ams::hos {
 
@@ -101,9 +102,11 @@ namespace ams::spl::impl {
     }
 
     /* ------------------------------------------------------------------------------------------ */
-    /* Emulator backend: there are no Switch 2 keys, so every key operation reports that the     */
-    /* secure monitor does not support it, and names itself in the kernel debug log. Key-slot     */
-    /* bookkeeping and the boot reason are plain state and are implemented.                        */
+    /* Emulator backend: key derivation, key loading, AES-CTR/CMAC and common title keys come      */
+    /* from the software key engine (spl_ounce_key_engine), which reads the master keys from the   */
+    /* host at run time. Device unique operations (there is no device key) report that the secure  */
+    /* monitor does not support them, and name themselves in the kernel debug log. Key-slot        */
+    /* bookkeeping and the boot reason are plain state.                                            */
     /* ------------------------------------------------------------------------------------------ */
 
     namespace {
@@ -111,10 +114,10 @@ namespace ams::spl::impl {
         void LogUnsupported(const char *name) {
             char msg[0x80];
             const int len = util::TSNPrintf(msg, sizeof(msg), "[spl] %s: no keys on this system, returning SecureMonitorNotSupported\n", name);
-            svc::OutputDebugString(msg, len);
+            static_cast<void>(svc::OutputDebugString(msg, len));
         }
 
-        constexpr inline s32 KeySlotCount = 6;
+        constexpr inline s32 KeySlotCount = AesKeySlotCount;
         constinit bool g_key_slot_used[KeySlotCount] = {};
         constinit os::SdkMutex g_key_slot_lock;
         constinit util::TypedStorage<os::SystemEvent> g_key_slot_available_event = {};
@@ -128,29 +131,23 @@ namespace ams::spl::impl {
         LogUnsupported("ModularExponentiate");
         R_THROW(spl::ResultSecureMonitorNotSupported());
     }
-    Result GenerateAesKek(AccessKey *, const KeySource &, u32, u32) {
-        LogUnsupported("GenerateAesKek");
-        R_THROW(spl::ResultSecureMonitorNotSupported());
+    Result GenerateAesKek(AccessKey *out, const KeySource &source, u32 generation, u32 option) {
+        R_RETURN(ounce::GenerateAesKek(out, source, generation, option));
     }
-    Result LoadAesKey(s32, const AccessKey &, const KeySource &) {
-        LogUnsupported("LoadAesKey");
-        R_THROW(spl::ResultSecureMonitorNotSupported());
+    Result LoadAesKey(s32 keyslot, const AccessKey &access_key, const KeySource &source) {
+        R_RETURN(ounce::LoadAesKey(keyslot, access_key, source));
     }
-    Result GenerateAesKey(AesKey *, const AccessKey &, const KeySource &) {
-        LogUnsupported("GenerateAesKey");
-        R_THROW(spl::ResultSecureMonitorNotSupported());
+    Result GenerateAesKey(AesKey *out, const AccessKey &access_key, const KeySource &source) {
+        R_RETURN(ounce::GenerateAesKey(out, access_key, source));
     }
-    Result DecryptAesKey(AesKey *, const KeySource &, u32, u32) {
-        LogUnsupported("DecryptAesKey");
-        R_THROW(spl::ResultSecureMonitorNotSupported());
+    Result DecryptAesKey(AesKey *out, const KeySource &source, u32 generation, u32 option) {
+        R_RETURN(ounce::DecryptAesKey(out, source, generation, option));
     }
-    Result ComputeCtr(void *, size_t, s32, const void *, size_t, const IvCtr &) {
-        LogUnsupported("ComputeCtr");
-        R_THROW(spl::ResultSecureMonitorNotSupported());
+    Result ComputeCtr(void *dst, size_t dst_size, s32 keyslot, const void *src, size_t src_size, const IvCtr &iv_ctr) {
+        R_RETURN(ounce::ComputeCtr(dst, dst_size, keyslot, src, src_size, iv_ctr));
     }
-    Result ComputeCmac(Cmac *, s32, const void *, size_t) {
-        LogUnsupported("ComputeCmac");
-        R_THROW(spl::ResultSecureMonitorNotSupported());
+    Result ComputeCmac(Cmac *out, s32 keyslot, const void *data, size_t size) {
+        R_RETURN(ounce::ComputeCmac(out, keyslot, data, size));
     }
     Result DecryptDeviceUniqueData(void *, size_t, const void *, size_t, const AccessKey &, const KeySource &, u32) {
         LogUnsupported("DecryptDeviceUniqueData");
@@ -172,9 +169,8 @@ namespace ams::spl::impl {
         LogUnsupported("PrepareEsTitleKey");
         R_THROW(spl::ResultSecureMonitorNotSupported());
     }
-    Result PrepareCommonEsTitleKey(AccessKey *, const KeySource &, u32) {
-        LogUnsupported("PrepareCommonEsTitleKey");
-        R_THROW(spl::ResultSecureMonitorNotSupported());
+    Result PrepareCommonEsTitleKey(AccessKey *out, const KeySource &source, u32 generation) {
+        R_RETURN(ounce::PrepareCommonEsTitleKey(out, source, generation));
     }
     Result DecryptAndStoreDrmDeviceCertKey(const void *, size_t, const AccessKey &, const KeySource &) {
         LogUnsupported("DecryptAndStoreDrmDeviceCertKey");
@@ -188,9 +184,8 @@ namespace ams::spl::impl {
         LogUnsupported("PrepareEsArchiveKey");
         R_THROW(spl::ResultSecureMonitorNotSupported());
     }
-    Result LoadPreparedAesKey(s32, const AccessKey &) {
-        LogUnsupported("LoadPreparedAesKey");
-        R_THROW(spl::ResultSecureMonitorNotSupported());
+    Result LoadPreparedAesKey(s32 keyslot, const AccessKey &access_key) {
+        R_RETURN(ounce::LoadPreparedAesKey(keyslot, access_key));
     }
     Result PrepareEsUnknown2Key(AccessKey *, const void *, size_t, const void *, size_t, const void *, size_t, u32) {
         LogUnsupported("PrepareEsUnknown2Key");
@@ -216,12 +211,14 @@ namespace ams::spl::impl {
         LogUnsupported("ReencryptDeviceUniqueData");
         R_THROW(spl::ResultSecureMonitorNotSupported());
     }
+    /* The slots are virtual, as the secure monitor's are: AesKeySlotMin + index. */
     Result AllocateAesKeySlot(s32 *out_keyslot) {
         std::scoped_lock lk(g_key_slot_lock);
         for (s32 i = 0; i < KeySlotCount; ++i) {
             if (!g_key_slot_used[i]) {
                 g_key_slot_used[i] = true;
-                *out_keyslot = i;
+                ounce::ClearSlot(AesKeySlotMin + i);
+                *out_keyslot = AesKeySlotMin + i;
                 R_SUCCEED();
             }
         }
@@ -230,17 +227,20 @@ namespace ams::spl::impl {
 
     Result DeallocateAesKeySlot(s32 keyslot) {
         std::scoped_lock lk(g_key_slot_lock);
-        R_UNLESS(0 <= keyslot && keyslot < KeySlotCount && g_key_slot_used[keyslot], spl::ResultInvalidKeySlot());
-        g_key_slot_used[keyslot] = false;
+        const s32 index = keyslot - AesKeySlotMin;
+        R_UNLESS(0 <= index && index < KeySlotCount && g_key_slot_used[index], spl::ResultInvalidKeySlot());
+        g_key_slot_used[index] = false;
+        ounce::ClearSlot(keyslot);
         GetAesKeySlotAvailableEvent()->Signal();
         R_SUCCEED();
     }
 
     Result TestAesKeySlot(s32 *out_index, bool *out_virtual, s32 keyslot) {
         std::scoped_lock lk(g_key_slot_lock);
-        R_UNLESS(0 <= keyslot && keyslot < KeySlotCount && g_key_slot_used[keyslot], spl::ResultInvalidKeySlot());
-        *out_index   = keyslot;
-        *out_virtual = false;
+        const s32 index = keyslot - AesKeySlotMin;
+        R_UNLESS(0 <= index && index < KeySlotCount && g_key_slot_used[index], spl::ResultInvalidKeySlot());
+        *out_index   = index;
+        *out_virtual = true;
         R_SUCCEED();
     }
 
