@@ -134,6 +134,8 @@ namespace ams {
         R_ABORT_UNLESS(server_manager.RegisterServer(bpmpmr::PortIndex_Usb,    bpmpmr::UsbServiceName,    bpmpmr::UsbMaxSessions));
         bpmpmr::Log("[bpmpmr] registered clkrst, bpmpmr:i, bpmpmr:m, bpmpmr:u\n");
 
+        bpmpmr::StartPowerModules();
+
         server_manager.LoopProcess();
     }
 

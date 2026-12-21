@@ -44,6 +44,13 @@ namespace ams::pm::impl {
         constexpr s64 ExtraApplicationThreads = 256 - BaseApplicationThreads;
         constexpr s64 ExtraAppletThreads      = 256 - BaseAppletThreads;
 
+        /* Switch 2 applets share more transfer memories: the software keyboard over the user applet over HOME needs over 32. */
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        constexpr u64 AppletTransferMemories  = 128;
+        #else
+        constexpr u64 AppletTransferMemories  = 32;
+        #endif
+
         static_assert(ExtraSystemThreads >= 0);
         static_assert(ExtraApplicationThreads >= 0);
         static_assert(ExtraAppletThreads >= 0);
@@ -81,7 +88,7 @@ namespace ams::pm::impl {
                 [svc::LimitableResource_PhysicalMemoryMax]      = 0,   /* Initialized dynamically later. */
                 [svc::LimitableResource_ThreadCountMax]         = BaseAppletThreads,
                 [svc::LimitableResource_EventCountMax]          = 0,
-                [svc::LimitableResource_TransferMemoryCountMax] = 32,
+                [svc::LimitableResource_TransferMemoryCountMax] = AppletTransferMemories,
                 [svc::LimitableResource_SessionCountMax]        = 5 + 1, /* Add a session for atmosphere's memlet system module. */
             },
         };

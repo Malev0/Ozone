@@ -25,7 +25,7 @@ namespace ams::kern::init {
     constexpr size_t SlabCountKInterruptEvent         = 100;
     constexpr size_t SlabCountKPort                   = 384;
     constexpr size_t SlabCountKSharedMemory           = 80;
-    constexpr size_t SlabCountKTransferMemory         = 200;
+    constexpr size_t SlabCountKTransferMemory         = 400;
     constexpr size_t SlabCountKCodeMemory             = 10;
     constexpr size_t SlabCountKDeviceAddressSpace     = 300;
     constexpr size_t SlabCountKSession                = 1133;

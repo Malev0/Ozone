@@ -170,4 +170,7 @@ namespace ams::bpmpmr {
 
     void InitializeClkrst();
 
+    /* Registers with psc the power modules that nothing else registers here (bpmpmr_power_modules.cpp). */
+    void StartPowerModules();
+
 }
