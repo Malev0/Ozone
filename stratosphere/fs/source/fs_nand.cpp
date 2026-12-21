@@ -461,6 +461,29 @@ namespace ams::fs::emu {
                     R_SUCCEED();
                 }
 
+                virtual Result DoQueryEntry(char *dst, size_t dst_size, const char *src, size_t src_size, fs::fsa::QueryId query, const fs::Path &path) override {
+                    AMS_UNUSED(src, src_size);
+
+                    /* Concatenation files are directories with the archive attribute (see fssystem::ConcatenationFileSystem). */
+                    R_UNLESS(query == fs::fsa::QueryId::SetConcatenationFileAttribute || query == fs::fsa::QueryId::IsConcatenationFile, fs::ResultNotImplemented());
+
+                    char fat_path[fs::EntryNameLengthMax + 1];
+                    R_TRY(this->MakeFatPath(fat_path, sizeof(fat_path), path));
+
+                    std::scoped_lock lk(g_fat_mutex);
+                    FILINFO info;
+                    R_TRY(ConvertFatResult(f_stat(fat_path, std::addressof(info))));
+                    R_UNLESS((info.fattrib & AM_DIR) != 0, fs::ResultPathNotFound());
+
+                    if (query == fs::fsa::QueryId::IsConcatenationFile) {
+                        R_UNLESS(dst != nullptr && dst_size >= 1, fs::ResultInvalidArgument());
+                        dst[0] = (info.fattrib & AM_ARC) ? 1 : 0;
+                        R_SUCCEED();
+                    }
+
+                    R_RETURN(ConvertFatResult(f_chmod(fat_path, AM_ARC, AM_ARC)));
+                }
+
                 virtual Result DoCommit() override {
                     R_SUCCEED();
                 }
