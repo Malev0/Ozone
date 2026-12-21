@@ -16,6 +16,8 @@
 #include <stratosphere.hpp>
 #include "ldr_launch_record.hpp"
 
+#if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+
 namespace ams::ldr {
 
     namespace {
@@ -78,3 +80,5 @@ namespace ams::pm::info {
     }
 
 }
+
+#endif

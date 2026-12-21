@@ -440,9 +440,12 @@ namespace ams::ldr {
 
             /* Set Enable ASLR. */
             if (!(ldr_flags & CreateProcessParameterFlag_DisableAslr)) {
+                #if !defined(AMS_LDR_STOCK_BEHAVIOR)
                 if (IsAslrDisabledBySdCard(meta->aci->program_id)) {
                     AMS_LOG("[ldr] %016" PRIx64 ": ASLR disabled by the SD card\n", meta->aci->program_id.value);
-                } else {
+                } else
+                #endif
+                {
                     flags |= svc::CreateProcessParameterFlag_EnableAslr;
                 }
             }
@@ -736,11 +739,15 @@ namespace ams::ldr {
                 R_TRY(CheckSegmentHash(nso_header, map_address, NsoHeader::Segment_Ro));
                 R_TRY(CheckSegmentHash(nso_header, map_address, NsoHeader::Segment_Rw));
 
+                #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
                 /* Apply embedded patches. */
                 ApplyEmbeddedPatchesToModule(nso_header->module_id, map_address, nso_size);
+                #endif
 
+                #if !defined(AMS_LDR_STOCK_BEHAVIOR)
                 /* Apply IPS patches. */
                 LocateAndApplyIpsPatchesToModule(nso_header->module_id, map_address, nso_size);
+                #endif
             }
 
             /* Set permissions. */
@@ -885,17 +892,23 @@ namespace ams::ldr {
             }
         }
 
+        #if !defined(AMS_LDR_STOCK_BEHAVIOR)
         /* If we're overriding for HBL, perform HTML document redirection. */
         if (override_status.IsHbl()) {
             /* Don't validate result, failure is okay. */
             R_DISCARD(RedirectHtmlDocumentPathForHbl(loc));
         }
+        #endif
 
+        #if !defined(AMS_LDR_STOCK_BEHAVIOR)
         /* Clear the external code for the program. */
         fssystem::DestroyExternalCode(loc.program_id);
+        #endif
 
+        #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
         /* Note that we've created the program. */
         SetLaunchedBootProgram(loc.program_id);
+        #endif
 
         /* Move the process handle to output. */
         *out = info.process_handle;

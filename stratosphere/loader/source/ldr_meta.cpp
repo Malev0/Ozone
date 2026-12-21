@@ -18,6 +18,7 @@
 #include "ldr_content_management.hpp"
 #include "ldr_development_manager.hpp"
 #include "ldr_meta.hpp"
+#include "ldr_stock.hpp"
 
 namespace ams::ldr {
 
@@ -241,6 +242,36 @@ namespace ams::ldr {
             R_SUCCEED();
         }
 
+        #if defined(AMS_LDR_STOCK_BEHAVIOR)
+        Result MetaLoader::LoadMeta(Meta *out_meta, const ncm::ProgramLocation &loc, const cfg::OverrideStatus &status, ncm::ContentMetaPlatform platform, bool unk_unused, const char *ams_path, const char *sd_or_base_path, const char *base_path) {
+            AMS_UNUSED(ams_path, sd_or_base_path);
+
+            /* Set the cached program id back to zero. */
+            m_cached_program_id = {};
+
+            /* Load the program's own meta. Unlike Atmosphere, the program ids in it are not rewritten, */
+            /* so the program id range in the ACID is really enforced (see ValidateMeta).               */
+            fs::FileHandle file;
+            R_TRY(fs::OpenFile(std::addressof(file), base_path, fs::OpenMode_Read));
+            {
+                ON_SCOPE_EXIT { fs::CloseFile(file); };
+                R_TRY(LoadMetaFromFile(file, std::addressof(m_meta_cache)));
+            }
+            Meta *meta = std::addressof(m_meta_cache.meta);
+            R_TRY(ValidateAcidSignature(meta, platform, unk_unused));
+
+            /* Pre-process the capabilities. */
+            PreProcessCapability(static_cast<util::BitPack32 *>(meta->acid_kac), meta->acid->kac_size / sizeof(util::BitPack32));
+            PreProcessCapability(static_cast<util::BitPack32 *>(meta->aci_kac),  meta->aci->kac_size  / sizeof(util::BitPack32));
+
+            /* Set output. */
+            m_cached_program_id = loc.program_id;
+            m_cached_override_status = status;
+            *out_meta = *meta;
+
+            R_SUCCEED();
+        }
+        #else
         Result MetaLoader::LoadMeta(Meta *out_meta, const ncm::ProgramLocation &loc, const cfg::OverrideStatus &status, ncm::ContentMetaPlatform platform, bool unk_unused, const char *ams_path, const char *sd_or_base_path, const char *base_path) {
             /* Set the cached program id back to zero. */
             m_cached_program_id = {};
@@ -333,6 +364,7 @@ namespace ams::ldr {
 
             R_SUCCEED();
         }
+        #endif
 
         Result MetaLoader::LoadMetaFromCache(Meta *out_meta, const ncm::ProgramLocation &loc, const cfg::OverrideStatus &status, ncm::ContentMetaPlatform platform, const char *ams_path, const char *sd_or_base_path, const char *base_path) {
             if (m_cached_program_id != loc.program_id || m_cached_override_status != status) {

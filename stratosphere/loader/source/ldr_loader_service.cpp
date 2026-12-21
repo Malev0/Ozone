@@ -118,6 +118,7 @@ namespace ams::ldr {
         R_RETURN(ldr::GetProcessModuleInfo(out_count, out, max_out_count, process_id));
     }
 
+    #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
     Result LoaderService::RegisterExternalCode(os::NativeHandle *out, ncm::ProgramId program_id) {
         R_RETURN(fssystem::CreateExternalCode(out, program_id));
     }
@@ -129,6 +130,7 @@ namespace ams::ldr {
     void LoaderService::HasLaunchedBootProgram(bool *out, ncm::ProgramId program_id) {
         *out = ldr::HasLaunchedBootProgram(program_id);
     }
+    #endif
 
     Result LoaderService::SetEnabledProgramVerification(bool enabled) {
         ldr::SetEnabledProgramVerification(enabled);
