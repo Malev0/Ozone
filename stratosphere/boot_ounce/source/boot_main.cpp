@@ -30,6 +30,12 @@ namespace ams {
     }
     #endif
 
+    #if defined(AMS_OUNCE_BOOT_VIRTUAL_INPUT)
+    namespace boot::virtual_input {
+        void Loop();
+    }
+    #endif
+
     namespace boot {
 
         namespace {
@@ -79,6 +85,10 @@ namespace ams {
         R_ABORT_UNLESS(pmshellNotifyBootFinished());
 
         boot::Log("[boot] done\n");
+
+        #if defined(AMS_OUNCE_BOOT_VIRTUAL_INPUT)
+        boot::virtual_input::Loop();
+        #endif
 
         #if defined(AMS_OUNCE_BOOT_FATAL_LOG)
         pmshellExit();

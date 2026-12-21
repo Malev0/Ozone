@@ -9,6 +9,15 @@
 	"immortal": false,
 	"kernel_capabilities": [
 		{
+			"type": "map",
+			"value": {
+				"address": "0x1fff0000",
+				"size": "0x1000",
+				"is_ro": false,
+				"is_io": true
+			}
+		},
+		{
 			"type": "handle_table_size",
 			"value": 128
 		},
