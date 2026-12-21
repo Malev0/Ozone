@@ -58,7 +58,8 @@ namespace ams::lr {
         if (!resolver) {
             if (storage_id == ncm::StorageId::Host) {
                 AMS_ABORT_UNLESS(m_location_resolvers.Insert(storage_id, RedirectOnlyLocationResolverFactory::CreateSharedEmplaced<ILocationResolver, RedirectOnlyLocationResolverImpl>()));
-            } else if (g_emulator_program_path_fallback) {
+            } else if (g_emulator_program_path_fallback && storage_id == ncm::StorageId::BuiltInSystem) {
+                /* The firmware's programs are host directories; everything installed is resolved through the content meta database. */
                 AMS_ABORT_UNLESS(m_location_resolvers.Insert(storage_id, RedirectOnlyLocationResolverFactory::CreateSharedEmplaced<ILocationResolver, EmulatorLocationResolverImpl>()));
             } else {
                 /* Get enabled. */
