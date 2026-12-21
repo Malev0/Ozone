@@ -21,6 +21,7 @@
 #include "fssrv_emulator_save_data.hpp"
 #include "fssrv_emulator_device_operator.hpp"
 #include "fssrv_emulator_event_notifier.hpp"
+#include "fssrv_emulator_nca_service.hpp"
 
 namespace ams::fssrv {
 
@@ -77,11 +78,35 @@ namespace ams::fssrv {
 
     }
 
+
+    namespace {
+
+        /* Programs of the BuiltInSystem storage are the firmware's host directories; everything installed */
+        /* (BuiltInUser, SdCard) is NCAs resolved through lr.                                              */
+        Result GetCallerProgram(ncm::ProgramId *out_id, ncm::StorageId *out_storage, u64 process_id);
+
+        bool IsHostBackedStorage(ncm::StorageId storage_id) {
+            return storage_id == ncm::StorageId::BuiltInSystem;
+        }
+
+        template<typename Interface, typename Adapter>
+        Result WrapStorage(ams::sf::Out<ams::sf::SharedPointer<Interface>> &out, std::shared_ptr<fs::IStorage> &&storage) {
+            auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<Interface, Adapter>(std::move(storage));
+            R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+            *out = std::move(object);
+            R_SUCCEED();
+        }
+
+    }
+
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wunused-parameter"
 
     Result FileSystemProxyImpl::OpenFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 type) {
-        R_RETURN(NotImplementedForEmulator("OpenFileSystem"));
+        R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenFileSystemByContentPath(std::addressof(fs), path.str, type));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::FileSystemProxyImpl::SetCurrentProcess(const ams::sf::ClientProcessId &client_pid) {
@@ -94,11 +119,20 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenDataFileSystemByCurrentProcess(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out) {
-        R_RETURN(NotImplementedForEmulator("OpenDataFileSystemByCurrentProcess"));
+        ncm::ProgramId program_id;
+        ncm::StorageId storage_id;
+        R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        R_UNLESS(!IsHostBackedStorage(storage_id), fs::ResultNotImplemented());
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenFileSystemOfProgram(std::addressof(fs), program_id, storage_id, fs::impl::FileSystemProxyType_Rom, true));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenFileSystemWithPatch(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, ncm::ProgramId program_id, u32 type) {
-        R_RETURN(NotImplementedForEmulator("OpenFileSystemWithPatch"));
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenFileSystemOfProgram(std::addressof(fs), program_id, ncm::StorageId::BuiltInUser, type, true));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenFileSystemWithIdObsolete(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u64 program_id, u32 type) {
@@ -106,19 +140,24 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenFileSystemWithId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr, u64 program_id, u32 type) {
-        /* TODO FS-REIMPL: NcaFileSystemService::OpenFileSystem (content paths: NCAs and NSP packages). */
-        /* The emulator's content source cannot open content by path yet, so report it as absent.      */
-        AMS_UNUSED(out, attr);
-        {
+        /* TODO FS-REIMPL: NSP packages and other non-content paths. Installed content (NCAs in the content storages) is opened here. */
+        AMS_UNUSED(attr, program_id);
+        if (!emu::IsContentPath(path.str)) {
             char buf[0x340];
-            const int len = util::TSNPrintf(buf, sizeof(buf), "[fs] OpenFileSystemWithId(%s, program %016lx, type %u): opening content by path is not implemented\n", path.str, program_id, type);
+            const int len = util::TSNPrintf(buf, sizeof(buf), "[fs] OpenFileSystemWithId(%s, program %016lx, type %u): only content storage paths are supported\n", path.str, program_id, type);
             static_cast<void>(svc::OutputDebugString(buf, std::min<size_t>(len, sizeof(buf) - 1)));
+            R_THROW(fs::ResultPathNotFound());
         }
-        R_THROW(fs::ResultPathNotFound());
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenFileSystemByContentPath(std::addressof(fs), path.str, type));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenDataFileSystemByProgramId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, ncm::ProgramId program_id) {
-        R_RETURN(NotImplementedForEmulator("OpenDataFileSystemByProgramId"));
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenFileSystemOfProgram(std::addressof(fs), program_id, ncm::StorageId::BuiltInUser, fs::impl::FileSystemProxyType_Rom, true));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenBisFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 id) {
@@ -415,24 +454,11 @@ namespace ams::fssrv {
     /* ... */
 
     Result FileSystemProxyImpl::OpenContentStorageFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u32 id) {
-        /* Content storage is /Contents on the System or User partition (Nintendo/Contents on the SD card). */
-        auto *source = emu::GetContentSource();
-        R_UNLESS(source != nullptr, fs::ResultPartitionNotFound());
+        /* Content storage is /Contents on the System or User partition (Nintendo/Contents on the SD card), */
+        /* with files of 4 GiB or more stored as directories of parts.                                      */
         std::shared_ptr<fs::fsa::IFileSystem> fs;
-        const char *root = "/Contents";
-        switch (static_cast<fs::ContentStorageId>(id)) {
-            case fs::ContentStorageId::System: R_TRY(source->OpenBisFileSystem(std::addressof(fs), fs::BisPartitionId::System)); break;
-            case fs::ContentStorageId::User:   R_TRY(source->OpenBisFileSystem(std::addressof(fs), fs::BisPartitionId::User));   break;
-            case fs::ContentStorageId::SdCard: R_TRY(source->OpenSdCardFileSystem(std::addressof(fs))); root = "/Nintendo/Contents"; break;
-            default: R_THROW(fs::ResultInvalidArgument());
-        }
-        fs::Path root_path;
-        R_TRY(root_path.InitializeWithNormalization(root));
-        R_TRY(fssystem::EnsureDirectory(fs.get(), root_path));
-        auto subdir_fs = fs::AllocateShared<fssystem::SubDirectoryFileSystem>(std::move(fs));
-        R_UNLESS(subdir_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
-        R_TRY(subdir_fs->Initialize(root_path));
-        R_RETURN(WrapFileSystem(out, std::move(subdir_fs)));
+        R_TRY(emu::OpenContentStorageRoot(std::addressof(fs), static_cast<fs::ContentStorageId>(id)));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     /* ... */
@@ -477,6 +503,11 @@ namespace ams::fssrv {
         ncm::ProgramId program_id;
         ncm::StorageId storage_id;
         R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        if (!IsHostBackedStorage(storage_id)) {
+            std::shared_ptr<fs::IStorage> storage;
+            R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, storage_id, true));
+            R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
+        }
         R_RETURN((WrapRomFs<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, program_id, storage_id)));
     }
 
@@ -484,33 +515,60 @@ namespace ams::fssrv {
         ncm::ProgramId program_id;
         ncm::StorageId storage_id;
         R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        if (!IsHostBackedStorage(storage_id)) {
+            std::shared_ptr<fs::IStorage> storage;
+            R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, storage_id, true));
+            R_RETURN((WrapStorage<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, std::move(storage))));
+        }
         R_RETURN((WrapRomFs<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, program_id, storage_id)));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByProgramIdForBatchRead(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageForBatchRead>> out, ncm::ProgramId program_id) {
         /* TODO FS-REIMPL: check the caller may open other programs' data. */
-        R_RETURN((WrapRomFs<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, program_id, ncm::StorageId::BuiltInSystem)));
+        /* The firmware's host directories first, then installed programs. */
+        if (R_SUCCEEDED((WrapRomFs<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, program_id, ncm::StorageId::BuiltInSystem)))) {
+            R_SUCCEED();
+        }
+        std::shared_ptr<fs::IStorage> storage;
+        R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser, true));
+        R_RETURN((WrapStorage<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, std::move(storage))));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByProgramId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, ncm::ProgramId program_id) {
-        R_RETURN(NotImplementedForEmulator("OpenDataStorageByProgramId"));
+        /* The firmware's host directories first, then installed programs. */
+        if (R_SUCCEEDED((WrapRomFs<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, program_id, ncm::StorageId::BuiltInSystem)))) {
+            R_SUCCEED();
+        }
+        std::shared_ptr<fs::IStorage> storage;
+        R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser, true));
+        R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByDataId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, ncm::DataId data_id, u8 storage_id) {
+        if (!IsHostBackedStorage(static_cast<ncm::StorageId>(storage_id))) {
+            std::shared_ptr<fs::IStorage> storage;
+            R_TRY(emu::OpenDataStorageOfDataId(std::addressof(storage), data_id, static_cast<ncm::StorageId>(storage_id)));
+            R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
+        }
+
         auto *source = emu::GetContentSource();
         R_UNLESS(source != nullptr, fs::ResultTargetNotFound());
         std::unique_ptr<fs::fsa::IFile> file;
         R_TRY(source->OpenDataFile(std::addressof(file), data_id, static_cast<ncm::StorageId>(storage_id)));
         std::shared_ptr<fs::IStorage> storage = fssystem::AllocateShared<fs::FileStorage>(std::move(file));
         R_UNLESS(storage != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
-        auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(std::move(storage));
-        R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
-        *out = std::move(object);
-        R_SUCCEED();
+        R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
     Result FileSystemProxyImpl::OpenPatchDataStorageByCurrentProcess(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out) {
-        R_RETURN(NotImplementedForEmulator("OpenPatchDataStorageByCurrentProcess"));
+        ncm::ProgramId program_id;
+        ncm::StorageId storage_id;
+        R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        R_UNLESS(!IsHostBackedStorage(storage_id), fs::ResultTargetNotFound());
+
+        std::shared_ptr<fs::IStorage> storage;
+        R_TRY(emu::OpenPatchDataStorageOfProgram(std::addressof(storage), program_id, storage_id));
+        R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
     Result FileSystemProxyImpl::OpenDataFileSystemWithProgramIndex(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 index) {
@@ -522,11 +580,15 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByPathObsolete(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, const fssrv::sf::FspPath &path, u32 type) {
-        R_RETURN(NotImplementedForEmulator("OpenDataStorageByPathObsolete"));
+        R_RETURN(this->OpenDataStorageByPath(out, path, fs::ContentAttributes_None, type));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByPath(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr, u32 type) {
-        R_RETURN(NotImplementedForEmulator("OpenDataStorageByPath"));
+        AMS_UNUSED(attr, type);
+        R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
+        std::shared_ptr<fs::IStorage> storage;
+        R_TRY(emu::OpenDataStorageByContentPath(std::addressof(storage), path.str));
+        R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
     Result FileSystemProxyImpl::OpenDeviceOperator(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IDeviceOperator>> out) {
@@ -551,7 +613,7 @@ namespace ams::fssrv {
     }
 
     /* [19.0.0+]/[20.0.0+]: signalled once a device is ready again after sleep.
-     * The emulated devices never sleep, so the events are never signalled. */
+     * The emulated devices never sleep, so the events are always signalled. */
     Result FileSystemProxyImpl::OpenSdCardAwakenReadyEventNotifier(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out) {
         auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IEventNotifier, emu::EventNotifier>(emu::EventNotifierKind::SdCardAwakenReady);
         R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
@@ -589,31 +651,38 @@ namespace ams::fssrv {
     /* ... */
 
     Result FileSystemProxyImpl::GetRightsId(ams::sf::Out<fs::RightsId> out, ncm::ProgramId program_id, ncm::StorageId storage_id) {
-        R_RETURN(NotImplementedForEmulator("GetRightsId"));
+        R_UNLESS(!IsHostBackedStorage(storage_id), fs::ResultTargetNotFound());
+        R_RETURN(emu::GetRightsIdOfProgram(out.GetPointer(), program_id, storage_id));
     }
 
     Result FileSystemProxyImpl::RegisterExternalKey(const fs::RightsId &rights_id, const spl::AccessKey &access_key) {
-        R_RETURN(NotImplementedForEmulator("RegisterExternalKey"));
+        R_RETURN(emu::RegisterExternalKey(rights_id, access_key));
     }
 
     Result FileSystemProxyImpl::UnregisterAllExternalKey() {
-        R_RETURN(NotImplementedForEmulator("UnregisterAllExternalKey"));
+        R_RETURN(emu::UnregisterAllExternalKeys());
     }
 
     Result FileSystemProxyImpl::GetProgramId(ams::sf::Out<ncm::ProgramId> out_program_id, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
-        R_RETURN(NotImplementedForEmulator("GetProgramId"));
+        AMS_UNUSED(attr);
+        R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
+        R_RETURN(emu::GetProgramIdByContentPath(out_program_id.GetPointer(), path.str));
     }
 
     Result FileSystemProxyImpl::GetRightsIdByPath(ams::sf::Out<fs::RightsId> out, const fssrv::sf::FspPath &path) {
-        R_RETURN(NotImplementedForEmulator("GetRightsIdByPath"));
+        R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
+        R_RETURN(emu::GetRightsIdByContentPath(out.GetPointer(), nullptr, path.str));
     }
 
     Result FileSystemProxyImpl::GetRightsIdAndKeyGenerationByPathObsolete(ams::sf::Out<fs::RightsId> out, ams::sf::Out<u8> out_key_generation, const fssrv::sf::FspPath &path) {
-        R_RETURN(NotImplementedForEmulator("GetRightsIdAndKeyGenerationByPathObsolete"));
+        R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
+        R_RETURN(emu::GetRightsIdByContentPath(out.GetPointer(), out_key_generation.GetPointer(), path.str));
     }
 
     Result FileSystemProxyImpl::GetRightsIdAndKeyGenerationByPath(ams::sf::Out<fs::RightsId> out, ams::sf::Out<u8> out_key_generation, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
-        R_RETURN(NotImplementedForEmulator("GetRightsIdAndKeyGenerationByPath"));
+        AMS_UNUSED(attr);
+        R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
+        R_RETURN(emu::GetRightsIdByContentPath(out.GetPointer(), out_key_generation.GetPointer(), path.str));
     }
 
     Result FileSystemProxyImpl::SetCurrentPosixTimeWithTimeDifference(s64 posix_time, s32 time_difference) {
@@ -659,7 +728,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::UnregisterExternalKey(const fs::RightsId &rights_id) {
-        R_RETURN(NotImplementedForEmulator("UnregisterExternalKey"));
+        R_RETURN(emu::UnregisterExternalKey(rights_id));
     }
 
     Result FileSystemProxyImpl::SetSdCardEncryptionSeed(const fs::EncryptionSeed &seed) {
@@ -817,6 +886,17 @@ namespace ams::fssrv {
 
         /* There is no NCA signature to report, so the verification data says "not verified". */
         std::memset(out_verif.GetPointer(), 0, out_verif.GetSize());
+
+        /* Installed programs are NCAs, found through the storage's location resolver. */
+        if (!IsHostBackedStorage(storage_id)) {
+            std::shared_ptr<fs::fsa::IFileSystem> nca_fs;
+            const Result res = emu::OpenCodeFileSystemOfProgram(std::addressof(nca_fs), program_id, storage_id);
+            if (R_SUCCEEDED(res)) {
+                R_RETURN(WrapFileSystem(out_fs, std::move(nca_fs)));
+            }
+            /* The loader may pass no storage (the program is wherever it is installed): try the firmware's directories. */
+            R_UNLESS(storage_id == ncm::StorageId::None, res);
+        }
 
         auto *source = emu::GetContentSource();
         R_UNLESS(source != nullptr, fs::ResultTargetNotFound());

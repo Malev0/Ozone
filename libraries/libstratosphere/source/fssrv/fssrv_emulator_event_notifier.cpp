@@ -30,6 +30,12 @@ namespace ams::fssrv::emu {
     EventNotifier::EventNotifier(EventNotifierKind kind) : m_kind(kind) {
         R_ABORT_UNLESS(os::CreateSystemEvent(std::addressof(m_event), os::EventClearMode_AutoClear, true));
 
+        /* The awaken-ready events say "the device is usable", not "it just woke": HOME waits on the SD   */
+        /* card's, without a timeout, before every launch. Emulated devices never sleep, so they are set. */
+        if (kind == EventNotifierKind::SdCardAwakenReady || kind == EventNotifierKind::GameCardAwakenReady) {
+            this->Signal();
+        }
+
         std::scoped_lock lk(g_notifier_lock);
         for (auto &slot : g_notifiers) {
             if (slot == nullptr) {

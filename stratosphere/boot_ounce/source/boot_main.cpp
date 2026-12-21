@@ -36,11 +36,22 @@ namespace ams {
     }
     #endif
 
+    #if defined(AMS_OUNCE_BOOT_INSTALL_TITLES)
+    namespace boot::install_titles {
+        void Start();
+        void Wait();
+    }
+    #endif
+
     namespace boot {
 
         namespace {
 
+            #if defined(AMS_OUNCE_BOOT_INSTALL_TITLES)
+            constinit u8 g_heap_memory[96_KB];
+            #else
             constinit u8 g_heap_memory[16_KB];
+            #endif
             constinit lmem::HeapHandle g_heap_handle;
 
         }
@@ -86,8 +97,16 @@ namespace ams {
 
         boot::Log("[boot] done\n");
 
+        #if defined(AMS_OUNCE_BOOT_INSTALL_TITLES)
+        boot::install_titles::Start();
+        #endif
+
         #if defined(AMS_OUNCE_BOOT_VIRTUAL_INPUT)
         boot::virtual_input::Loop();
+        #endif
+
+        #if defined(AMS_OUNCE_BOOT_INSTALL_TITLES)
+        boot::install_titles::Wait();
         #endif
 
         #if defined(AMS_OUNCE_BOOT_FATAL_LOG)
