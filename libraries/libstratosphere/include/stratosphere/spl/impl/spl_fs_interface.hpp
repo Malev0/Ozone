@@ -20,6 +20,17 @@
 #include <stratosphere/spl/spl_types.hpp>
 #include <stratosphere/spl/impl/spl_crypto_interface.hpp>
 
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+namespace ams::spl::impl {
+
+    /* The Switch 1 crypto commands do not exist on Switch 2 (2-4 are general commands there, and spl:fs   */
+    /* works on key slots through 1000-1018, used by the stock FS only). Our fs keeps the Switch 1 model:  */
+    /* its commands are the Switch 1 IDs plus this, which no stock client sends.                           */
+    constexpr inline u32 OunceEmulatorFsCommandBase = 100000;
+
+}
+#endif
+
 #define AMS_SPL_I_FS_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                                                                                                                            \
     AMS_SF_METHOD_INFO(C, H,  9, Result, DecryptAndStoreGcKeyDeprecated, (const sf::InPointerBuffer &src, spl::AccessKey access_key, spl::KeySource key_source, u32 option),                                                                 (src, access_key, key_source, option),    hos::Version_Min,   hos::Version_4_1_0) \
     AMS_SF_METHOD_INFO(C, H,  9, Result, DecryptAndStoreGcKey,           (const sf::InPointerBuffer &src, spl::AccessKey access_key, spl::KeySource key_source),                                                                             (src, access_key, key_source),            hos::Version_5_0_0)                     \

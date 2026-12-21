@@ -299,7 +299,8 @@ namespace ams::fssystem {
     }
 
     Result ConcatenationFileSystem::GetPartPath(fs::Path *out, const fs::Path &path, int index) {
-        R_RETURN(out->InitializeWithFormat("%s/%02d", path.GetString(), index));
+        R_TRY(out->InitializeWithFormat("%s/%02d", path.GetString(), index));
+        R_RETURN(out->Normalize(fs::PathFlags{}));
     }
 
     Result ConcatenationFileSystem::CountParts(int *out, const fs::Path &path) {

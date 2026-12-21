@@ -155,6 +155,7 @@ namespace ams {
                     /* service answers the general commands 0-5 (es calls 3, IsDevelopment, on      */
                     /* spl:es), plus service-specific commands not implemented yet.                  */
                     case PortIndex_Fs:
+                        R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::IOunceFsInterface, spl::FsService>(m_allocator, m_secure_monitor_manager)));
                     case PortIndex_Ssl:
                     case PortIndex_Es:
                     case PortIndex_Manu:

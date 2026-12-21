@@ -17,9 +17,10 @@
 #include <stratosphere.hpp>
 #include <switch/services/ns.h>
 
-/* Registers the titles that ounce/tools/nand_install.py put on the NAND. Their NCAs are in           */
-/* USER:/Contents/registered; USER:/Contents/pending holds, per title, a manifest (json), and per    */
-/* ticket a .tik and .cert. Each manifest's content meta goes to ncm (BuiltInUser), the tickets to    */
+/* Registers the titles that ounce/tools/nand_install.py put on the NAND. USER:/Contents/pending holds */
+/* a manifest (json) per title, a .tik and .cert per ticket, and the NCAs in pending/nca. The NCAs    */
+/* move to registered only once ncm knows their content meta: ns deletes registered contents that no  */
+/* content meta refers to when it starts. Each manifest's content meta goes to ncm (BuiltInUser), the tickets to    */
 /* es, and the application record to ns, as an installer on the console does after the data is      */
 /* written. Finished files move to pending/done, so running again does nothing.                      */
 namespace ams::boot {
@@ -35,6 +36,8 @@ namespace ams::boot::install_titles {
 
         constexpr const char MountName[]  = "@instpend";
         constexpr const char PendingDir[] = "@instpend:/Contents/pending";
+        constexpr const char NcaDir[]     = "@instpend:/Contents/pending/nca";
+        constexpr const char RegDir[]     = "@instpend:/Contents/registered";
         constexpr const char DoneDir[]    = "@instpend:/Contents/pending/done";
 
         constexpr size_t ManifestSizeMax = 24_KB;
@@ -202,8 +205,35 @@ namespace ams::boot::install_titles {
             R_SUCCEED();
         }
 
+        /* Moves a content from pending/nca to where ncm keeps it (registered/<first SHA-256 byte>/<id>.nca). */
+        Result MoveContent(const ncm::ContentId &id) {
+            const auto name = ncm::GetContentIdString(id);
+
+            u8 hash[crypto::Sha256Generator::HashSize];
+            crypto::GenerateSha256(hash, sizeof(hash), std::addressof(id), sizeof(id));
+
+            char from[0x100], dir[0x100], to[0x100];
+            util::TSNPrintf(from, sizeof(from), "%s/%s.nca", NcaDir, name.data);
+            util::TSNPrintf(dir, sizeof(dir), "%s/%08X", RegDir, hash[0]);
+            util::TSNPrintf(to, sizeof(to), "%s/%s.nca", dir, name.data);
+
+            /* Not staged: moved by an earlier run, or left out of the package. */
+            fs::DirectoryEntryType type;
+            R_SUCCEED_IF(R_FAILED(fs::GetEntryType(std::addressof(type), from)));
+
+            static_cast<void>(fs::CreateDirectory(RegDir));
+            static_cast<void>(fs::CreateDirectory(dir));
+
+            /* Contents of 4 GiB or more are directories of parts. */
+            if (type == fs::DirectoryEntryType_Directory) {
+                R_RETURN(fs::RenameDirectory(from, to));
+            }
+            R_RETURN(fs::RenameFile(from, to));
+        }
+
         /* ---- es and ns, raw (libnx has no es wrapper). ---- */
         constinit ::Service g_es = {};
+        constinit ::Service g_ns_manager = {};
 
         Result ImportTicket(const void *ticket, size_t ticket_size, const void *cert, size_t cert_size) {
             return serviceDispatch(std::addressof(g_es), 1,
@@ -223,7 +253,7 @@ namespace ams::boot::install_titles {
         Result PushApplicationRecord(u64 application_id, const ContentStorageRecord *records, size_t count) {
             /* ns:am2 IApplicationManagerInterface command 16: event type, application id; the records in a buffer. */
             const struct { u8 event; u8 pad[7]; u64 application_id; } in = { 3 /* installed */, {}, application_id };
-            return serviceDispatchIn(nsGetServiceSession_ApplicationManagerInterface(), 16, in,
+            return serviceDispatchIn(std::addressof(g_ns_manager), 16, in,
                 .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_In },
                 .buffers = { { records, count * sizeof(ContentStorageRecord) } },
             );
@@ -245,23 +275,7 @@ namespace ams::boot::install_titles {
             }
         }
 
-        bool WaitForService(const char *name, int seconds) {
-            for (int i = 0; i < seconds * 2; ++i) {
-                bool has = false;
-                if (R_SUCCEEDED(sm::HasService(std::addressof(has), sm::ServiceName::Encode(name))) && has) {
-                    return true;
-                }
-                os::SleepThread(TimeSpan::FromMilliSeconds(500));
-            }
-            return false;
-        }
-
         void InstallAll() {
-            if (!WaitForService("fsp-srv", 120) || !WaitForService("ncm", 120)) {
-                Report("[install_titles] fs or ncm not available\n");
-                return;
-            }
-
             fs::SetAllocator(boot::Allocate, boot::Deallocate);
             fs::SetEnabledAutoAbort(false);
 
@@ -311,8 +325,9 @@ namespace ams::boot::install_titles {
                 return;
             }
 
-            const bool have_es = WaitForService("es", 120) && R_SUCCEEDED(smGetService(std::addressof(g_es), "es"));
-            const bool have_ns = WaitForService("ns:am2", 120) && R_SUCCEEDED(nsInitialize());
+            /* sm answers these once the service is registered. */
+            const bool have_es = R_SUCCEEDED(smGetService(std::addressof(g_es), "es"));
+            const bool have_ns = R_SUCCEEDED(nsInitialize()) && R_SUCCEEDED(nsGetApplicationManagerInterface(std::addressof(g_ns_manager)));
             if (!have_es) { Report("[install_titles] es not available, tickets are not imported\n"); }
             if (!have_ns) { Report("[install_titles] ns not available, application records are not pushed\n"); }
 
@@ -373,6 +388,19 @@ namespace ams::boot::install_titles {
                     Report("[install_titles] registered %016lx v%u\n", key.id, key.version);
                 }
 
+                /* Contents. */
+                bool contents_ok = true;
+                const auto Move = [&](const ncm::ContentId &id) {
+                    if (R_FAILED(res = MoveContent(id))) {
+                        Report("[install_titles] cannot move %s.nca: 0x%x\n", ncm::GetContentIdString(id).data, res.GetValue());
+                        contents_ok = false;
+                    }
+                };
+                Move(m.meta_content_id);
+                for (size_t c = 0; c < reader.GetContentCount(); ++c) {
+                    Move(reader.GetContentInfo(c)->GetId());
+                }
+
                 /* Ticket. */
                 bool ticket_ok = true;
                 if (m.rights_id[0] != 0 && have_es) {
@@ -412,7 +440,7 @@ namespace ams::boot::install_titles {
                     }
                 }
 
-                done[i] = ticket_ok && have_ns;
+                done[i] = contents_ok && ticket_ok && have_ns;
                 static_cast<void>(m);
             }
 
