@@ -242,6 +242,16 @@ namespace ams::fs {
                 R_RETURN(fsReadSaveDataFileSystemExtraData(buffer.GetPointer(), buffer.GetSize(), save_data_id));
             }
 
+            Result OpenSaveDataInfoReaderOnlyCacheStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataInfoReader>> out) {
+                AMS_UNUSED(out);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result OpenSaveDataTransferProhibiter(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataTransferProhibiter>> out, ncm::ApplicationId application_id) {
+                AMS_UNUSED(out, application_id);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
             Result WriteSaveDataFileSystemExtraDataWithMask(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
                 AMS_UNUSED(save_data_id, space_id, buffer, mask);
                 R_THROW(fs::ResultNotImplemented());
@@ -445,7 +455,8 @@ namespace ams::fs {
                 AMS_ABORT("TODO");
             }
 
-            Result GetSaveDataCommitId() {
+            Result GetSaveDataCommitId(ams::sf::Out<s64> out, u8 space_id, u64 save_data_id) {
+                AMS_UNUSED(out, space_id, save_data_id);
                 AMS_ABORT("TODO");
             }
 

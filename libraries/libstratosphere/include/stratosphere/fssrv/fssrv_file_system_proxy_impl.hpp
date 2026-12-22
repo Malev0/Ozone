@@ -87,6 +87,8 @@ namespace ams::fssrv {
             Result FindSaveDataWithFilter(ams::sf::Out<s64> out_count, const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataFilter &filter);
             Result ReadSaveDataFileSystemExtraData(const ams::sf::OutBuffer &buffer, u64 save_data_id);
             Result WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer);
+            Result OpenSaveDataInfoReaderOnlyCacheStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataInfoReader>> out);
+            Result OpenSaveDataTransferProhibiter(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataTransferProhibiter>> out, ncm::ApplicationId application_id);
             Result WriteSaveDataFileSystemExtraDataWithMask(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask);
             Result ReadSaveDataFileSystemExtraDataBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute);
             Result WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const fs::SaveDataAttribute &attribute, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask);
@@ -132,7 +134,7 @@ namespace ams::fssrv {
             Result VerifySaveDataFileSystemBySaveDataSpaceId();
             Result CorruptSaveDataFileSystemBySaveDataSpaceId();
             Result QuerySaveDataInternalStorageTotalSize();
-            Result GetSaveDataCommitId();
+            Result GetSaveDataCommitId(ams::sf::Out<s64> out, u8 space_id, u64 save_data_id);
             Result UnregisterExternalKey(const fs::RightsId &rights_id);
             Result SetSdCardEncryptionSeed(const fs::EncryptionSeed &seed);
             Result SetSdCardAccessibility(bool accessible);
