@@ -29,7 +29,7 @@ namespace ams::kern {
     /* only has to hold the ranges the firmware declares.                               */
     constexpr inline KPhysicalAddress FirmwareCarveoutEndAddress = 0x84000000;
 
-    constexpr inline size_t MainMemorySize    = 4_GB;
+    constexpr inline size_t MainMemorySize    = 8_GB;
     constexpr inline size_t MainMemorySizeMax = 8_GB;
 
     constexpr inline u32 MinimumMemoryManagerAlignmentShifts[] = {
