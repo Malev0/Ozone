@@ -158,6 +158,9 @@ namespace ams::fssrv {
         /* A program's data as the program sees it: with the SD card's mods, which are for the first */
         /* program of an application.                                                                */
         Result OpenLayeredDataStorageOfProgram(std::shared_ptr<fs::IStorage> *out, ncm::ProgramId program_id, ncm::StorageId storage_id) {
+            /* A program that is on no storage has no data. */
+            R_UNLESS(storage_id != ncm::StorageId::None, fs::ResultTargetNotFound());
+
             R_TRY(emu::OpenDataStorageOfProgram(out, program_id, storage_id, true));
             u32 index, count;
             g_program_index_map.GetIndex(std::addressof(index), std::addressof(count), program_id);
@@ -165,6 +168,27 @@ namespace ams::fssrv {
                 emu::ApplyDataMods(out, program_id);
             }
             R_SUCCEED();
+        }
+
+        constexpr const ncm::StorageId TitleStorages[] = { ncm::StorageId::BuiltInUser, ncm::StorageId::SdCard, ncm::StorageId::GameCard };
+
+        /* The same for a program named only by its ID: it is where the title is installed, or on the card. */
+        Result OpenLayeredDataStorageOfProgram(std::shared_ptr<fs::IStorage> *out, ncm::ProgramId program_id) {
+            Result result = fs::ResultTargetNotFound();
+            for (const auto storage_id : TitleStorages) {
+                result = OpenLayeredDataStorageOfProgram(out, program_id, storage_id);
+                R_SUCCEED_IF(R_SUCCEEDED(result));
+            }
+            R_THROW(result);
+        }
+
+        Result OpenFileSystemOfProgram(std::shared_ptr<fs::fsa::IFileSystem> *out, ncm::ProgramId program_id, u32 type) {
+            Result result = fs::ResultTargetNotFound();
+            for (const auto storage_id : TitleStorages) {
+                result = emu::OpenFileSystemOfProgram(out, program_id, storage_id, type, true);
+                R_SUCCEED_IF(R_SUCCEEDED(result));
+            }
+            R_THROW(result);
         }
 
         template<typename Interface, typename Adapter>
@@ -209,7 +233,7 @@ namespace ams::fssrv {
 
     Result FileSystemProxyImpl::OpenFileSystemWithPatch(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, ncm::ProgramId program_id, u32 type) {
         std::shared_ptr<fs::fsa::IFileSystem> fs;
-        R_TRY(emu::OpenFileSystemOfProgram(std::addressof(fs), program_id, ncm::StorageId::BuiltInUser, type, true));
+        R_TRY(OpenFileSystemOfProgram(std::addressof(fs), program_id, type));
         R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
@@ -234,7 +258,7 @@ namespace ams::fssrv {
 
     Result FileSystemProxyImpl::OpenDataFileSystemByProgramId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, ncm::ProgramId program_id) {
         std::shared_ptr<fs::fsa::IFileSystem> fs;
-        R_TRY(emu::OpenFileSystemOfProgram(std::addressof(fs), program_id, ncm::StorageId::BuiltInUser, fs::impl::FileSystemProxyType_Rom, true));
+        R_TRY(OpenFileSystemOfProgram(std::addressof(fs), program_id, fs::impl::FileSystemProxyType_Rom));
         R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
@@ -761,7 +785,7 @@ namespace ams::fssrv {
             R_SUCCEED();
         }
         std::shared_ptr<fs::IStorage> storage;
-        R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser));
+        R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id));
         R_RETURN((WrapStorage<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, std::move(storage))));
     }
 
@@ -771,7 +795,7 @@ namespace ams::fssrv {
             R_SUCCEED();
         }
         std::shared_ptr<fs::IStorage> storage;
-        R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser));
+        R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id));
         R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
@@ -1184,14 +1208,7 @@ namespace ams::fssrv {
         R_SUCCEED_IF(program_id == ncm::InvalidProgramId);
 
         std::shared_ptr<fs::IStorage> storage;
-        /* Look where the title is, in kaiHEN's order. */
-        Result res = OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser);
-        for (const auto storage_id : { ncm::StorageId::SdCard, ncm::StorageId::GameCard }) {
-            if (R_SUCCEEDED(res)) {
-                break;
-            }
-            res = OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, storage_id);
-        }
+        const Result res = OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id);
         emu::KeepMods(out.GetPointer(), std::move(storage), res);
         R_SUCCEED();
     }
