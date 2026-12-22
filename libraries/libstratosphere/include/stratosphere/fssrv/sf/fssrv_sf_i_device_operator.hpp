@@ -66,25 +66,33 @@ AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IStorageDevice, AMS_FSSRV_I_STORAGE_DEVI
 
 AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IStorageDeviceManager, AMS_FSSRV_I_STORAGE_DEVICE_MANAGER_INTERFACE_INFO, 0x5D1E3A27)
 
+/* [STOCK] The 23.0.1 FS of Switch 2 only has commands 300 to 304, 500, 501 and 800: the SD card, */
+/* MMC and game card ones are gone, and get the unknown command result.                         */
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+#define AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX hos::Version_19_0_1
+#else
+#define AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX hos::Version_Max
+#endif
+
 /* TODO */
 /* ACCURATE_TO_VERSION: 13.4.0.0 */
 #define AMS_FSSRV_I_DEVICE_OPERATOR_INTERFACE_INFO(C, H) \
-    AMS_SF_METHOD_INFO(C, H,   0, Result, IsSdCardInserted,           (ams::sf::Out<bool> out),                                                                                       (out))                              \
-    AMS_SF_METHOD_INFO(C, H,   1, Result, GetSdCardSpeedMode,         (ams::sf::Out<s64> out),                                                                                        (out))                              \
-    AMS_SF_METHOD_INFO(C, H,   2, Result, GetSdCardCid,               (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
-    AMS_SF_METHOD_INFO(C, H,   3, Result, GetSdCardUserAreaSize,      (ams::sf::Out<s64> out),                                                                                        (out))                              \
-    AMS_SF_METHOD_INFO(C, H,   4, Result, GetSdCardProtectedAreaSize, (ams::sf::Out<s64> out),                                                                                        (out))                              \
-    AMS_SF_METHOD_INFO(C, H,   5, Result, GetAndClearSdCardErrorInfo, (ams::sf::Out<fs::StorageErrorInfo> out_sei, ams::sf::Out<s64> out_size, ams::sf::OutBuffer out_buf, s64 size), (out_sei, out_size, out_buf, size)) \
-    AMS_SF_METHOD_INFO(C, H, 100, Result, GetMmcCid,                  (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
-    AMS_SF_METHOD_INFO(C, H, 101, Result, GetMmcSpeedMode,            (ams::sf::Out<s64> out),                                                                                        (out))                              \
-    AMS_SF_METHOD_INFO(C, H, 112, Result, GetMmcPatrolCount,          (ams::sf::Out<u32> out),                                                                                        (out))                              \
-    AMS_SF_METHOD_INFO(C, H, 113, Result, GetAndClearMmcErrorInfo,    (ams::sf::Out<fs::StorageErrorInfo> out_sei, ams::sf::Out<s64> out_size, ams::sf::OutBuffer out_buf, s64 size), (out_sei, out_size, out_buf, size)) \
-    AMS_SF_METHOD_INFO(C, H, 114, Result, GetMmcExtendedCsd,          (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
-    AMS_SF_METHOD_INFO(C, H, 200, Result, IsGameCardInserted,         (ams::sf::Out<bool> out),                                                                                       (out))                              \
-    AMS_SF_METHOD_INFO(C, H, 202, Result, GetGameCardHandle,          (ams::sf::Out<u32> out),                                                                                        (out))                              \
-    AMS_SF_METHOD_INFO(C, H, 208, Result, GetGameCardIdSet,           (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
-    AMS_SF_METHOD_INFO(C, H, 217, Result, GetGameCardErrorReportInfo, (ams::sf::Out<fs::GameCardErrorReportInfo> out),                                                                (out))                              \
-    AMS_SF_METHOD_INFO(C, H, 218, Result, GetGameCardDeviceId,        (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
+    AMS_SF_METHOD_INFO(C, H,   0, Result, IsSdCardInserted,           (ams::sf::Out<bool> out),                                                                                       (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H,   1, Result, GetSdCardSpeedMode,         (ams::sf::Out<s64> out),                                                                                        (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H,   2, Result, GetSdCardCid,               (ams::sf::OutBuffer out, s64 size),                                                                             (out, size), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                        \
+    AMS_SF_METHOD_INFO(C, H,   3, Result, GetSdCardUserAreaSize,      (ams::sf::Out<s64> out),                                                                                        (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H,   4, Result, GetSdCardProtectedAreaSize, (ams::sf::Out<s64> out),                                                                                        (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H,   5, Result, GetAndClearSdCardErrorInfo, (ams::sf::Out<fs::StorageErrorInfo> out_sei, ams::sf::Out<s64> out_size, ams::sf::OutBuffer out_buf, s64 size), (out_sei, out_size, out_buf, size), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX) \
+    AMS_SF_METHOD_INFO(C, H, 100, Result, GetMmcCid,                  (ams::sf::OutBuffer out, s64 size),                                                                             (out, size), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                        \
+    AMS_SF_METHOD_INFO(C, H, 101, Result, GetMmcSpeedMode,            (ams::sf::Out<s64> out),                                                                                        (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H, 112, Result, GetMmcPatrolCount,          (ams::sf::Out<u32> out),                                                                                        (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H, 113, Result, GetAndClearMmcErrorInfo,    (ams::sf::Out<fs::StorageErrorInfo> out_sei, ams::sf::Out<s64> out_size, ams::sf::OutBuffer out_buf, s64 size), (out_sei, out_size, out_buf, size), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX) \
+    AMS_SF_METHOD_INFO(C, H, 114, Result, GetMmcExtendedCsd,          (ams::sf::OutBuffer out, s64 size),                                                                             (out, size), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                        \
+    AMS_SF_METHOD_INFO(C, H, 200, Result, IsGameCardInserted,         (ams::sf::Out<bool> out),                                                                                       (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H, 202, Result, GetGameCardHandle,          (ams::sf::Out<u32> out),                                                                                        (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H, 208, Result, GetGameCardIdSet,           (ams::sf::OutBuffer out, s64 size),                                                                             (out, size), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                        \
+    AMS_SF_METHOD_INFO(C, H, 217, Result, GetGameCardErrorReportInfo, (ams::sf::Out<fs::GameCardErrorReportInfo> out),                                                                (out), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                              \
+    AMS_SF_METHOD_INFO(C, H, 218, Result, GetGameCardDeviceId,        (ams::sf::OutBuffer out, s64 size),                                                                             (out, size), hos::Version_Min, AMS_FSSRV_DEVICE_OPERATOR_OLD_COMMAND_MAX)                        \
     AMS_SF_METHOD_INFO(C, H, 300, Result, SetSpeedEmulationMode, (s32 mode), (mode)) \
     AMS_SF_METHOD_INFO(C, H, 301, Result, GetSpeedEmulationMode, (ams::sf::Out<s32> out), (out)) \
     AMS_SF_METHOD_INFO(C, H, 302, Result, SetApplicationStorageSpeed, (s32 speed), (speed), hos::Version_18_0_0) \

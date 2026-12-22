@@ -19,6 +19,7 @@
 namespace ams::fssrv::emu {
 
     /* [STOCK] The storage device type of the game card (command 800's argument). */
+    constexpr inline u8 StorageDeviceType_SdCard   = 2;
     constexpr inline u8 StorageDeviceType_GameCard = 3;
 
     /* [S2] IStorageDeviceOperator. For the game card (type 3) the operator of the manager and  */
