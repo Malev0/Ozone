@@ -365,12 +365,46 @@ namespace ams::fssrv {
         R_RETURN(emu::ExtendSaveData(static_cast<fs::SaveDataSpaceId>(space_id), save_data_id, available_size, journal_size));
     }
 
+    namespace {
+
+        /* [STOCK] The cache storage a program has with an index; only its own can be named.       */
+        /* [NOT STOCK] FS also looks on the SD card, where this FS keeps no saves.                 */
+        Result FindCacheStorage(fs::SaveDataInfo *out, u64 process_id, u16 index) {
+            ncm::ProgramId program_id;
+            ncm::StorageId storage_id;
+            R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), process_id));
+
+            fs::SaveDataFilter filter = {};
+            filter.use_program_id       = true;
+            filter.use_save_data_type   = true;
+            filter.use_index            = true;
+            filter.attribute.program_id = program_id;
+            filter.attribute.type       = fs::SaveDataType::Cache;
+            filter.attribute.index      = index;
+
+            s64 count = 0;
+            R_TRY(emu::FindSaveData(std::addressof(count), out, 1, fs::SaveDataSpaceId::User, filter, 0));
+            R_UNLESS(count > 0, fs::ResultTargetNotFound());
+            R_SUCCEED();
+        }
+
+    }
+
     Result FileSystemProxyImpl::DeleteCacheStorage(u16 index) {
-        R_RETURN(NotImplementedForEmulator("DeleteCacheStorage"));
+        fs::SaveDataInfo info;
+        R_TRY(FindCacheStorage(std::addressof(info), m_process_id, index));
+        R_RETURN(emu::DeleteSaveData(info.space_id, info.save_data_id));
     }
 
     Result FileSystemProxyImpl::GetCacheStorageSize(ams::sf::Out<s64> out_size, ams::sf::Out<s64> out_journal_size, u16 index) {
-        R_RETURN(NotImplementedForEmulator("GetCacheStorageSize"));
+        fs::SaveDataInfo info;
+        R_TRY(FindCacheStorage(std::addressof(info), m_process_id, index));
+
+        fs::SaveDataExtraData extra;
+        R_TRY(emu::ReadSaveDataExtraData(std::addressof(extra), info.space_id, info.save_data_id));
+        *out_size         = extra.available_size;
+        *out_journal_size = extra.journal_size;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystemWithHashSalt(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info, const fs::HashSalt &salt) {
