@@ -23,6 +23,7 @@
 /* content meta refers to when it starts. Each manifest's content meta goes to ncm (BuiltInUser), the tickets to    */
 /* es, and the application record to ns, as an installer on the console does after the data is      */
 /* written. Finished files move to pending/done, so running again does nothing.                      */
+/* A "<application id>.remove" there makes ns delete that application, before any install.     */
 namespace ams::boot {
 
     void *Allocate(size_t size);
@@ -43,8 +44,9 @@ namespace ams::boot::install_titles {
         constexpr size_t ManifestSizeMax = 24_KB;
         constexpr size_t TicketSizeMax   = 0x800;
         constexpr size_t CertSizeMax     = 0x1000;
-        constexpr size_t MaxKeysPerApp   = 8;
-        constexpr size_t MaxApps         = 4;
+        constexpr size_t MaxManifests    = 16;
+        constexpr size_t MaxKeysPerApp   = MaxManifests;
+        constexpr size_t MaxApps         = MaxManifests;
 
         alignas(os::ThreadStackAlignment) constinit u8 g_thread_stack[0x8000];
         constinit os::ThreadType g_thread;
@@ -275,6 +277,64 @@ namespace ams::boot::install_titles {
             }
         }
 
+        /* The id at the start of a file name of 16 hexadecimal digits and more. */
+        bool ParseIdOfName(u64 *out, const char *name) {
+            u64 id = 0;
+            for (size_t i = 0; i < 16; ++i) {
+                const int v = HexValue(name[i]);
+                if (v < 0) { return false; }
+                id = (id << 4) | static_cast<u64>(v);
+            }
+            *out = id;
+            return true;
+        }
+
+        /* Finds a file in a directory whose name Accept takes. */
+        template<typename F>
+        bool FindFile(char *out, size_t out_size, const char *directory, F Accept) {
+            fs::DirectoryHandle dir;
+            if (R_FAILED(fs::OpenDirectory(std::addressof(dir), directory, fs::OpenDirectoryMode_File))) { return false; }
+            ON_SCOPE_EXIT { fs::CloseDirectory(dir); };
+
+            fs::DirectoryEntry entry;
+            s64 count;
+            while (R_SUCCEEDED(fs::ReadDirectory(std::addressof(count), std::addressof(entry), dir, 1)) && count == 1) {
+                if (Accept(entry.name)) {
+                    util::TSNPrintf(out, out_size, "%s/%s", directory, entry.name);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void RemoveApplications() {
+            char path[0x100];
+            u64 application_id = 0, last_id = 0;
+            while (FindFile(path, sizeof(path), PendingDir, [&](const char *name) {
+                /* In ascending order, so that one that fails is not tried again. */
+                u64 id;
+                return std::strlen(name) == 23 && std::strcmp(name + 16, ".remove") == 0 && ParseIdOfName(std::addressof(id), name) && id > last_id && (application_id = id, true);
+            })) {
+                last_id = application_id;
+
+                Result res = nsInitialize();
+                if (R_SUCCEEDED(res)) { res = nsDeleteApplicationCompletely(application_id); }
+                Report("[install_titles] removing %016lx: 0x%x\n", application_id, res.GetValue());
+                if (R_FAILED(res)) { continue; }
+
+                static_cast<void>(fs::DeleteFile(path));
+                /* Its manifests, and those of its update and additional contents. */
+                while (FindFile(path, sizeof(path), DoneDir, [&](const char *name) {
+                    u64 id;
+                    if (!ParseIdOfName(std::addressof(id), name)) { return false; }
+                    id &= ~UINT64_C(0xFFF);
+                    return id == application_id || id == application_id + 0x1000;
+                })) {
+                    if (R_FAILED(fs::DeleteFile(path))) { break; }
+                }
+            }
+        }
+
         void InstallAll() {
             fs::SetAllocator(boot::Allocate, boot::Deallocate);
             fs::SetEnabledAutoAbort(false);
@@ -285,19 +345,21 @@ namespace ams::boot::install_titles {
             }
             ON_SCOPE_EXIT { fs::Unmount(MountName); };
 
+            RemoveApplications();
+
             /* Collect the manifests. */
             fs::DirectoryHandle dir;
             if (R_FAILED(fs::OpenDirectory(std::addressof(dir), PendingDir, fs::OpenDirectoryMode_File))) {
                 Report("[install_titles] nothing pending\n");
                 return;
             }
-            char (*names)[0x40] = static_cast<char (*)[0x40]>(boot::Allocate(16 * 0x40));
+            char (*names)[0x40] = static_cast<char (*)[0x40]>(boot::Allocate(MaxManifests * 0x40));
             size_t name_count = 0;
             if (names == nullptr) { fs::CloseDirectory(dir); return; }
             {
                 fs::DirectoryEntry entry;
                 s64 count;
-                while (R_SUCCEEDED(fs::ReadDirectory(std::addressof(count), std::addressof(entry), dir, 1)) && count == 1 && name_count < 16) {
+                while (R_SUCCEEDED(fs::ReadDirectory(std::addressof(count), std::addressof(entry), dir, 1)) && count == 1 && name_count < MaxManifests) {
                     const size_t len = std::strlen(entry.name);
                     if (len > 5 && len < 0x40 && std::strcmp(entry.name + len - 5, ".json") == 0) {
                         util::Strlcpy<char>(names[name_count++], entry.name, 0x40);
@@ -305,7 +367,7 @@ namespace ams::boot::install_titles {
                 }
             }
             fs::CloseDirectory(dir);
-            ON_SCOPE_EXIT { boot::Deallocate(names, 16 * 0x40); };
+            ON_SCOPE_EXIT { boot::Deallocate(names, MaxManifests * 0x40); };
 
             if (name_count == 0) {
                 Report("[install_titles] nothing pending\n");
@@ -350,7 +412,7 @@ namespace ams::boot::install_titles {
             static_cast<void>(fs::CreateDirectory(DoneDir));
 
             /* Titles whose parts all succeeded; their files move at the end. */
-            bool done[16] = {};
+            bool done[MaxManifests] = {};
             for (size_t i = 0; i < name_count; ++i) {
                 char path[0x100];
                 util::TSNPrintf(path, sizeof(path), "%s/%s", PendingDir, names[i]);
