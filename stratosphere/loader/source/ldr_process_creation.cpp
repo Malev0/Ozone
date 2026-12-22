@@ -45,17 +45,20 @@ namespace ams::ldr {
             Nso_Wkc7    =  9,
             Nso_Wkc8    = 10,
             Nso_Wkc9    = 11,
-            Nso_SubSdk0 = 12,
-            Nso_SubSdk1 = 13,
-            Nso_SubSdk2 = 14,
-            Nso_SubSdk3 = 15,
-            Nso_SubSdk4 = 16,
-            Nso_SubSdk5 = 17,
-            Nso_SubSdk6 = 18,
-            Nso_SubSdk7 = 19,
-            Nso_SubSdk8 = 20,
-            Nso_SubSdk9 = 21,
-            Nso_Sdk     = 22,
+            Nso_Compat0 = 12,
+            Nso_Compat1 = 13,
+            Nso_Compat2 = 14,
+            Nso_SubSdk0 = 15,
+            Nso_SubSdk1 = 16,
+            Nso_SubSdk2 = 17,
+            Nso_SubSdk3 = 18,
+            Nso_SubSdk4 = 19,
+            Nso_SubSdk5 = 20,
+            Nso_SubSdk6 = 21,
+            Nso_SubSdk7 = 22,
+            Nso_SubSdk8 = 23,
+            Nso_SubSdk9 = 24,
+            Nso_Sdk     = 25,
             Nso_Count,
         };
 
@@ -72,6 +75,9 @@ namespace ams::ldr {
             ENCODE_ATMOSPHERE_BDLL_PATH("/wkc7"),
             ENCODE_ATMOSPHERE_BDLL_PATH("/wkc8"),
             ENCODE_ATMOSPHERE_BDLL_PATH("/wkc9"),
+            ENCODE_ATMOSPHERE_CMPT_PATH("/compat0"),
+            ENCODE_ATMOSPHERE_CMPT_PATH("/compat1"),
+            ENCODE_ATMOSPHERE_CMPT_PATH("/compat2"),
             ENCODE_ATMOSPHERE_CODE_PATH("/subsdk0"),
             ENCODE_ATMOSPHERE_CODE_PATH("/subsdk1"),
             ENCODE_ATMOSPHERE_CODE_PATH("/subsdk2"),
@@ -89,6 +95,31 @@ namespace ams::ldr {
             AMS_ABORT_UNLESS(idx < Nso_Count);
             return NsoPaths[idx];
         }
+
+        /* Switch 1 applications on Switch 2 (https://switchbrew.org/wiki/Switch_2:_Compatibility_Mode): three modules */
+        /* of a system program go between main and the sdk modules, and hook the sdk through dynamic linking.          */
+        constexpr inline const ncm::SystemProgramId CompatModulesForA64 = { 0x0400000000000837 };
+        constexpr inline const ncm::SystemProgramId CompatModulesForA32 = { 0x0400000000000843 };
+
+        struct CompatModuleSdkInfo {
+            u64 names_address;
+            u32 names_size;
+            u32 reserved;
+        };
+        static_assert(sizeof(CompatModuleSdkInfo) == 0x10);
+
+        struct CompatibilityParameter {
+            static constexpr size_t ModuleCountMax = 11;
+
+            CompatModuleSdkInfo modules[ModuleCountMax];
+            u64 module_count;
+            u64 graphics_control_data;
+            u64 movie_control_data;
+            u64 audio_control_data;
+            u64 misc_control_data;
+        };
+        static_assert(sizeof(CompatibilityParameter) == 0xD8);
+        static_assert(AMS_OFFSETOF(CompatibilityParameter, module_count) == 0xB0);
 
         struct ProcessInfo {
             os::NativeHandle process_handle;
@@ -175,6 +206,57 @@ namespace ams::ldr {
             return (MakeProgramInfoFlag(static_cast<const util::BitPack32 *>(meta->aci_kac), meta->aci->kac_size / sizeof(util::BitPack32)) & ProgramInfoFlag_ApplicationTypeMask) == ProgramInfoFlag_Application;
         }
 
+        /* [NOT STOCK] A console decides this with the platform in the program attributes. Our pm does not know the */
+        /* platform of a title, so use the program id: Switch 2 titles are 04..., Switch 1 titles are 01...         */
+        bool IsCompatApplication(const Meta *meta) {
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            return IsApplication(meta) && (meta->aci->program_id.value >> 56) == 0x01;
+            #else
+            AMS_UNUSED(meta);
+            return false;
+            #endif
+        }
+
+        /* [STOCK] Switch 1 applications get cores 0-5, and the svcs 0x54 QueryPhysicalAddress and 0x80 SetGpuMemoryAttribute */
+        /* for the compatibility modules (SwitchBrew, "NPDM Adjustments").                                                     */
+        constexpr size_t CapabilityCountMaxForCompat = 0x40;
+
+        Result MakeCapabilityForCompat(u32 *out, size_t *out_count, const u32 *kac, size_t count) {
+            constexpr u32 SyscallsPerMask = 24;
+            constexpr u32 ExtraSyscalls[] = { 0x54 /* QueryPhysicalAddress */, 0x80 /* SetGpuMemoryAttribute */ };
+            constexpr u32 MaximumCoreId   = 5;
+
+            R_UNLESS(count + util::size(ExtraSyscalls) <= CapabilityCountMaxForCompat, ldr::ResultInternalError());
+            std::memcpy(out, kac, count * sizeof(u32));
+
+            for (size_t i = 0; i < count; ++i) {
+                /* KernelFlags: the highest core id is the top byte. */
+                if ((out[i] & 0xF) == 0x7) {
+                    out[i] = (out[i] & 0x00FFFFFF) | (std::max(out[i] >> 24, MaximumCoreId) << 24);
+                }
+            }
+
+            for (const u32 id : ExtraSyscalls) {
+                /* SyscallMask: 24 bits from bit 5, and the index of the group of 24 from bit 29. */
+                const u32 index = id / SyscallsPerMask;
+                const u32 bit   = 1u << (5 + (id % SyscallsPerMask));
+
+                bool found = false;
+                for (size_t i = 0; i < count && !found; ++i) {
+                    if ((out[i] & 0x1F) == 0xF && (out[i] >> 29) == index) {
+                        out[i] |= bit;
+                        found   = true;
+                    }
+                }
+                if (!found) {
+                    out[count++] = (index << 29) | bit | 0xF;
+                }
+            }
+
+            *out_count = count;
+            R_SUCCEED();
+        }
+
         Npdm::ProcessAddressSpace GetProcessAddressSpace(const Meta *meta) {
             return static_cast<Npdm::ProcessAddressSpace>((meta->npdm->flags0 & Npdm::MetaFlag0_ProcessAddressSpaceMask) >> Npdm::MetaFlag0_ProcessAddressSpaceShift);
         }
@@ -183,7 +265,7 @@ namespace ams::ldr {
             return static_cast<Acid::PoolPartition>((meta->acid->flags & Acid::AcidFlag_PoolPartitionMask) >> Acid::AcidFlag_PoolPartitionShift);
         }
 
-        Result LoadAutoLoadHeaders(AutoLoadModuleContext &ctx, u32 acid_flags) {
+        Result LoadAutoLoadHeaders(AutoLoadModuleContext &ctx, u32 acid_flags, bool is_compat) {
             /* Clear NSOs. */
             std::memset(g_nso_headers, 0, sizeof(g_nso_headers));
             ctx.headers      = g_nso_headers;
@@ -207,6 +289,13 @@ namespace ams::ldr {
                     case Nso_Wkc8:
                     case Nso_Wkc9:
                         if ((acid_flags & Acid::AcidFlag_LoadBrowserCoreDll) == 0) {
+                            continue;
+                        }
+                        break;
+                    case Nso_Compat0:
+                    case Nso_Compat1:
+                    case Nso_Compat2:
+                        if (!is_compat) {
                             continue;
                         }
                         break;
@@ -556,7 +645,7 @@ namespace ams::ldr {
             return rand % (max + 1);
         }
 
-        Result DecideAddressSpaceLayout(ProcessInfo *out, svc::CreateProcessParameter *out_param, const AutoLoadModuleContext &ctx, const ArgumentStore::Entry *argument) {
+        Result DecideAddressSpaceLayout(ProcessInfo *out, svc::CreateProcessParameter *out_param, const AutoLoadModuleContext &ctx, const ArgumentStore::Entry *argument, bool is_compat) {
             /* Clear output. */
             out->args_address = 0;
             out->args_size = 0;
@@ -586,9 +675,15 @@ namespace ams::ldr {
                 R_UNLESS(util::CanAddWithoutOverflow(total_size, out->nso_size[i]), ldr::ResultInvalidNso());
                 total_size += out->nso_size[i];
 
-                if (!argument_allocated && argument != nullptr) {
+                if (!argument_allocated && (argument != nullptr || is_compat)) {
+                    const size_t argument_size = argument != nullptr ? argument->argument_size : 0;
                     out->args_address = total_size;
-                    out->args_size    = util::AlignUp(2 * sizeof(u32) + argument->argument_size * 2 + ArgumentStore::ArgumentBufferSize, os::MemoryPageSize);
+                    out->args_size    = util::AlignUp(2 * sizeof(u32) + argument_size * 2 + ArgumentStore::ArgumentBufferSize, os::MemoryPageSize);
+
+                    /* The compatibility parameter has its own page after the arguments. */
+                    if (is_compat) {
+                        out->args_size += os::MemoryPageSize;
+                    }
 
                     R_UNLESS(util::CanAddWithoutOverflow(total_size, out->args_size), ldr::ResultInvalidNso());
                     total_size += out->args_size;
@@ -768,7 +863,30 @@ namespace ams::ldr {
             R_SUCCEED();
         }
 
-        Result LoadAutoLoadModules(const ProcessInfo *process_info, const AutoLoadModuleContext &ctx, const ArgumentStore::Entry *argument) {
+        void MakeCompatibilityParameter(CompatibilityParameter *out, const ProcessInfo *process_info, const AutoLoadModuleContext &ctx) {
+            /* The names of the sdk libraries in the application's own modules. rtld has none. */
+            for (int i = 0; i < ctx.nso_count; i++) {
+                const auto &hdr = ctx.headers[i];
+                const s8 nso_idx = ctx.ali.nso_indices[i];
+                if ((Nso_Compat0 <= nso_idx && nso_idx <= Nso_Compat2) || hdr.embedded_size == 0) {
+                    continue;
+                }
+                if (static_cast<size_t>(hdr.embedded_offset) + hdr.embedded_size > hdr.ro_size || out->module_count >= CompatibilityParameter::ModuleCountMax) {
+                    continue;
+                }
+
+                out->modules[out->module_count++] = {
+                    .names_address = process_info->nso_address[i] + hdr.ro_dst_offset + hdr.embedded_offset,
+                    .names_size    = hdr.embedded_size,
+                    .reserved      = 0,
+                };
+            }
+
+            /* [NOT STOCK] A console fills the control data from ApplicationCompatibilityInfo.json (system data 0400000000000848), */
+            /* which has records for about 1000 applications. All others get zero, as here.                                        */
+        }
+
+        Result LoadAutoLoadModules(const ProcessInfo *process_info, const AutoLoadModuleContext &ctx, const ArgumentStore::Entry *argument, bool is_compat) {
             /* Load each NSO. */
             const uintptr_t total_end = process_info->code_address + process_info->total_size;
 
@@ -788,7 +906,7 @@ namespace ams::ldr {
             }
 
             /* Load arguments, if present. */
-            if (argument != nullptr) {
+            if (argument != nullptr || is_compat) {
                 /* Write argument data into memory. */
                 {
                     void *map_address = nullptr;
@@ -796,10 +914,23 @@ namespace ams::ldr {
                     ON_SCOPE_EXIT { os::UnmapProcessMemory(map_address, process_info->process_handle, process_info->args_address, process_info->args_size); };
 
                     ProgramArguments *args = static_cast<ProgramArguments *>(map_address);
+                    const size_t args_size = process_info->args_size - (is_compat ? os::MemoryPageSize : 0);
                     std::memset(args, 0, sizeof(*args));
-                    args->allocated_size = process_info->args_size;
-                    args->arguments_size = argument->argument_size;
-                    std::memcpy(args->arguments, argument->argument, argument->argument_size);
+                    args->allocated_size = args_size;
+                    if (argument != nullptr) {
+                        args->arguments_size = argument->argument_size;
+                        std::memcpy(args->arguments, argument->argument, argument->argument_size);
+                    }
+
+                    if (is_compat) {
+                        /* The pointer to the compatibility parameter follows the two sizes. */
+                        const u64 param_address = process_info->args_address + args_size;
+                        std::memcpy(args->reserved, std::addressof(param_address), sizeof(param_address));
+
+                        void *param = static_cast<u8 *>(map_address) + args_size;
+                        std::memset(param, 0, os::MemoryPageSize);
+                        MakeCompatibilityParameter(static_cast<CompatibilityParameter *>(param), process_info, ctx);
+                    }
                 }
 
                 /* Set argument region permissions. */
@@ -810,17 +941,27 @@ namespace ams::ldr {
             R_SUCCEED();
         }
 
-        Result CreateProcessAndLoadAutoLoadModules(ProcessInfo *out, const Meta *meta, const AutoLoadModuleContext &ctx, const ArgumentStore::Entry *argument, u32 flags, os::NativeHandle resource_limit) {
+        Result CreateProcessAndLoadAutoLoadModules(ProcessInfo *out, const Meta *meta, const AutoLoadModuleContext &ctx, const ArgumentStore::Entry *argument, u32 flags, os::NativeHandle resource_limit, bool is_compat) {
             /* Get CreateProcessParameter. */
             svc::CreateProcessParameter param;
             R_TRY(GetCreateProcessParameter(std::addressof(param), meta, flags, resource_limit));
 
             /* Decide on an NSO layout. */
-            R_TRY(DecideAddressSpaceLayout(out, std::addressof(param), ctx, argument));
+            R_TRY(DecideAddressSpaceLayout(out, std::addressof(param), ctx, argument, is_compat));
+
+            /* Get the capabilities. */
+            const u32 *kac   = static_cast<const u32 *>(meta->aci_kac);
+            size_t kac_count = meta->aci->kac_size / sizeof(u32);
+
+            u32 compat_kac[CapabilityCountMaxForCompat];
+            if (is_compat) {
+                R_TRY(MakeCapabilityForCompat(compat_kac, std::addressof(kac_count), kac, kac_count));
+                kac = compat_kac;
+            }
 
             /* Actually create process. */
             svc::Handle process_handle;
-            R_TRY(svc::CreateProcess(std::addressof(process_handle), std::addressof(param), static_cast<const u32 *>(meta->aci_kac), meta->aci->kac_size / sizeof(u32)));
+            R_TRY(svc::CreateProcess(std::addressof(process_handle), std::addressof(param), kac, kac_count));
 
             /* Set the output handle, and ensure that if we fail after this point we clean it up. */
             out->process_handle = process_handle;
@@ -828,7 +969,7 @@ namespace ams::ldr {
             ON_RESULT_FAILURE { R_DISCARD(svc::CloseHandle(process_handle)); };
 
             /* Load all auto load modules. */
-            R_RETURN(LoadAutoLoadModules(out, ctx, argument));
+            R_RETURN(LoadAutoLoadModules(out, ctx, argument, is_compat));
         }
 
     }
@@ -868,14 +1009,25 @@ namespace ams::ldr {
             R_TRY(ValidateMeta(std::addressof(bdll_meta), loc, mount.GetCodeVerificationData()));
         }
 
+        /* If this is a Switch 1 application on Switch 2, mount the compatibility modules. */
+        const bool is_compat = IsCompatApplication(std::addressof(meta));
+        util::optional<ScopedCodeMountForCompat> compat_mount;
+        if (is_compat) {
+            const bool is_64_bit = (meta.npdm->flags0 & Npdm::MetaFlag0_Is64BitInstruction) != 0;
+            const ncm::ProgramLocation compat_loc = ncm::ProgramLocation::Make(is_64_bit ? CompatModulesForA64 : CompatModulesForA32, ncm::StorageId::BuiltInSystem);
+            compat_mount.emplace(compat_loc, override_status, attrs);
+            R_TRY(compat_mount->GetResult());
+            AMS_LOG("[ldr] %016" PRIx64 ": Switch 1 application, using the compatibility modules\n", meta.aci->program_id.value);
+        }
+
         /* Load, validate NSO headers. */
         AutoLoadModuleContext ctx;
-        R_TRY(LoadAutoLoadHeaders(ctx, meta.acid->flags));
+        R_TRY(LoadAutoLoadHeaders(ctx, meta.acid->flags, is_compat));
         R_TRY(CheckAutoLoad(ctx, meta.acid->flags));
 
         /* Actually create the process and load NSOs into process memory. */
         ProcessInfo info;
-        R_TRY(CreateProcessAndLoadAutoLoadModules(std::addressof(info), std::addressof(meta), ctx, argument, flags, resource_limit));
+        R_TRY(CreateProcessAndLoadAutoLoadModules(std::addressof(info), std::addressof(meta), ctx, argument, flags, resource_limit, is_compat));
 
         /* Register NSOs with the RoManager. */
         {
