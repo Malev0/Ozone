@@ -101,6 +101,17 @@ namespace ams::sf::hipc {
             os::SdkMutex m_deferred_list_mutex;
             os::MultiWaitType m_deferred_list;
 
+            /* One wait takes ServerSessionCountMax objects. A manager with more sessions than that keeps the rest in a second wait, */
+            /* which LoopOverflow runs on a thread of its own; it passes on the ones that have a request. */
+            os::MultiWaitType m_overflow_wait;
+            os::MultiWaitType m_overflow_deferred_list;
+            os::MultiWaitType m_overflow_signaled_list;
+            os::Event m_overflow_notify_event;
+            os::MultiWaitHolderType m_overflow_notify_event_holder;
+            size_t m_num_waiting          = 2; /* The two events. */
+            size_t m_num_overflow_signaled = 0;
+            const bool m_is_overflow_supported;
+
             /* Boolean values. */
             const bool m_is_defer_supported;
             const bool m_is_mitm_supported;
@@ -108,6 +119,7 @@ namespace ams::sf::hipc {
             virtual void RegisterServerSessionToWait(ServerSession *session) override final;
             void LinkToDeferredList(os::MultiWaitHolderType *holder);
             void LinkDeferred();
+            os::MultiWaitHolderType *GetOverflowSignaled();
 
             bool WaitAndProcessImpl();
 
@@ -137,7 +149,9 @@ namespace ams::sf::hipc {
                 os::SetMultiWaitHolderUserData(server, static_cast<uintptr_t>(UserDataTag::Server));
                 #endif
 
+                std::scoped_lock lk(m_deferred_list_mutex);
                 os::LinkMultiWaitHolder(std::addressof(m_multi_wait), server);
+                ++m_num_waiting;
             }
 
             void RegisterServerImpl(int index, cmif::ServiceObjectHolder &&static_holder, os::NativeHandle port_handle, bool is_mitm_server) {
@@ -224,10 +238,10 @@ namespace ams::sf::hipc {
             }
             #endif
         public:
-            ServerManagerBase(DomainEntryStorage *entry_storage, size_t entry_count, bool defer_supported, bool mitm_supported) :
+            ServerManagerBase(DomainEntryStorage *entry_storage, size_t entry_count, bool defer_supported, bool mitm_supported, bool overflow_supported = false) :
                 ServerDomainSessionManager(entry_storage, entry_count),
                 m_request_stop_event(os::EventClearMode_ManualClear), m_notify_event(os::EventClearMode_ManualClear),
-                m_selection_mutex(), m_deferred_list_mutex(), m_is_defer_supported(defer_supported), m_is_mitm_supported(mitm_supported)
+                m_selection_mutex(), m_deferred_list_mutex(), m_overflow_notify_event(os::EventClearMode_ManualClear), m_is_overflow_supported(overflow_supported), m_is_defer_supported(defer_supported), m_is_mitm_supported(mitm_supported)
             {
                 /* Link multi-wait holders. */
                 os::InitializeMultiWait(std::addressof(m_multi_wait));
@@ -237,6 +251,12 @@ namespace ams::sf::hipc {
                 os::LinkMultiWaitHolder(std::addressof(m_multi_wait), std::addressof(m_notify_event_holder));
 
                 os::InitializeMultiWait(std::addressof(m_deferred_list));
+
+                os::InitializeMultiWait(std::addressof(m_overflow_wait));
+                os::InitializeMultiWait(std::addressof(m_overflow_deferred_list));
+                os::InitializeMultiWait(std::addressof(m_overflow_signaled_list));
+                os::InitializeMultiWaitHolder(std::addressof(m_overflow_notify_event_holder), m_overflow_notify_event.GetBase());
+                os::LinkMultiWaitHolder(std::addressof(m_overflow_wait), std::addressof(m_overflow_notify_event_holder));
             }
 
             virtual ~ServerManagerBase() = default;
@@ -290,6 +310,9 @@ namespace ams::sf::hipc {
             Result Process(os::MultiWaitHolderType *holder);
             void   WaitAndProcess();
             void   LoopProcess();
+
+            /* For a manager with ManagerOptions::CanOverflowSessions: never returns. */
+            void   LoopOverflow();
     };
 
     template<size_t MaxServers, typename ManagerOptions = DefaultServerManagerOptions, size_t MaxSessions = ServerSessionCountMax - MaxServers>
@@ -297,9 +320,16 @@ namespace ams::sf::hipc {
         NON_COPYABLE(ServerManager);
         NON_MOVEABLE(ServerManager);
         static_assert(MaxServers  <= ServerSessionCountMax, "MaxServers can never be larger than ServerSessionCountMax (0x40).");
-        static_assert(MaxSessions <= ServerSessionCountMax, "MaxSessions can never be larger than ServerSessionCountMax (0x40).");
-        static_assert(MaxServers + MaxSessions <= ServerSessionCountMax, "MaxServers + MaxSessions can never be larger than ServerSessionCountMax (0x40).");
         private:
+            static constexpr inline bool CanOverflowSessions = [] {
+                if constexpr (requires { ManagerOptions::CanOverflowSessions; }) {
+                    return ManagerOptions::CanOverflowSessions;
+                } else {
+                    return false;
+                }
+            }();
+            static_assert(MaxSessions <= (CanOverflowSessions ? 2 : 1) * ServerSessionCountMax - (CanOverflowSessions ? 3 + MaxServers : 0), "MaxSessions can never be larger than what the waits take.");
+            static_assert(CanOverflowSessions || MaxServers + MaxSessions <= ServerSessionCountMax, "MaxServers + MaxSessions can never be larger than ServerSessionCountMax (0x40).");
             static constexpr inline bool DomainCountsValid = [] {
                 if constexpr (ManagerOptions::MaxDomains > 0) {
                     return ManagerOptions::MaxDomainObjects > 0;
@@ -452,7 +482,7 @@ namespace ams::sf::hipc {
                 }
             }
         public:
-            ServerManager() : ServerManagerBase(m_domain_entry_storages, ManagerOptions::MaxDomainObjects, ManagerOptions::CanDeferInvokeRequest, ManagerOptions::CanManageMitmServers), m_resource_mutex() {
+            ServerManager() : ServerManagerBase(m_domain_entry_storages, ManagerOptions::MaxDomainObjects, ManagerOptions::CanDeferInvokeRequest, ManagerOptions::CanManageMitmServers, CanOverflowSessions), m_resource_mutex() {
                 /* Clear storages. */
                 #define SF_SM_MEMCLEAR(obj) if constexpr (sizeof(obj) > 0) { std::memset(obj, 0, sizeof(obj)); }
                 SF_SM_MEMCLEAR(m_server_storages);

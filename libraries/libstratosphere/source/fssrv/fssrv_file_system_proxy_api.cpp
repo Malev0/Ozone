@@ -27,6 +27,7 @@ namespace ams::fssrv {
             static constexpr size_t MaxDomainObjects    = 0x4000;
             static constexpr bool CanDeferInvokeRequest = true;
             static constexpr bool CanManageMitmServers  = false;
+            static constexpr bool CanOverflowSessions   = true;
         };
 
         enum PortIndex {
@@ -36,7 +37,8 @@ namespace ams::fssrv {
             PortIndex_Count,
         };
 
-        constexpr size_t FileSystemProxyMaxSessions          = 59;
+        /* [STOCK] 23.0.1 registers fsp-srv with 87 sessions, and has memory for 87 + 1 + 1. */
+        constexpr size_t FileSystemProxyMaxSessions          = 87;
         constexpr size_t ProgramRegistryMaxSessions          = 1;
         constexpr size_t FileSystemProxyForLoaderMaxSessions = 1;
 
@@ -86,6 +88,14 @@ namespace ams::fssrv {
 
         constinit bool g_is_suspended = false;
 
+        /* Waits for the sessions that the server's own wait has no room for. */
+        constinit os::ThreadType g_overflow_thread = {};
+        alignas(os::ThreadStackAlignment) constinit u8 g_overflow_thread_stack[16_KB] = {};
+
+        void OverflowThreadFunction(void *) {
+            g_server_manager->LoopOverflow();
+        }
+
         void TemporaryNotifyProcessDeferred(u64) { /* TODO */ }
 
         constinit DeferredProcessManager<FileSystemProxyServerManager, TemporaryNotifyProcessDeferred> g_deferred_process_manager;
@@ -120,6 +130,10 @@ namespace ams::fssrv {
 
         /* Enable processing on server. */
         g_server_manager->ResumeProcessing();
+
+        R_ABORT_UNLESS(os::CreateThread(std::addressof(g_overflow_thread), OverflowThreadFunction, nullptr, g_overflow_thread_stack, sizeof(g_overflow_thread_stack), os::GetThreadPriority(os::GetCurrentThread())));
+        os::SetThreadNamePointer(std::addressof(g_overflow_thread), "ams.fs.SessionWait");
+        os::StartThread(std::addressof(g_overflow_thread));
     }
 
     void LoopFileSystemProxyServer() {

@@ -45,8 +45,50 @@ namespace ams::sf::hipc {
 
     void ServerManagerBase::LinkToDeferredList(os::MultiWaitHolderType *holder) {
         std::scoped_lock lk(m_deferred_list_mutex);
+        if (m_is_overflow_supported && m_num_waiting >= ServerSessionCountMax && static_cast<UserDataTag>(os::GetMultiWaitHolderUserData(holder)) == UserDataTag::Session) {
+            os::LinkMultiWaitHolder(std::addressof(m_overflow_deferred_list), holder);
+            m_overflow_notify_event.Signal();
+            return;
+        }
         os::LinkMultiWaitHolder(std::addressof(m_deferred_list), holder);
+        ++m_num_waiting;
         m_notify_event.Signal();
+    }
+
+    os::MultiWaitHolderType *ServerManagerBase::GetOverflowSignaled() {
+        std::scoped_lock lk(m_deferred_list_mutex);
+        if (m_num_overflow_signaled == 0) {
+            return nullptr;
+        }
+
+        /* A session stays signaled until its request is received. */
+        auto *holder = os::TryWaitAny(std::addressof(m_overflow_signaled_list));
+        AMS_ABORT_UNLESS(holder != nullptr);
+        os::UnlinkMultiWaitHolder(holder);
+        --m_num_overflow_signaled;
+        return holder;
+    }
+
+    void ServerManagerBase::LoopOverflow() {
+        AMS_ABORT_UNLESS(m_is_overflow_supported);
+        while (true) {
+            {
+                std::scoped_lock lk(m_deferred_list_mutex);
+                os::MoveAllMultiWaitHolder(std::addressof(m_overflow_wait), std::addressof(m_overflow_deferred_list));
+            }
+
+            auto *selected = os::WaitAny(std::addressof(m_overflow_wait));
+            if (selected == std::addressof(m_overflow_notify_event_holder)) {
+                m_overflow_notify_event.Clear();
+            } else {
+                os::UnlinkMultiWaitHolder(selected);
+
+                std::scoped_lock lk(m_deferred_list_mutex);
+                os::LinkMultiWaitHolder(std::addressof(m_overflow_signaled_list), selected);
+                ++m_num_overflow_signaled;
+                m_notify_event.Signal();
+            }
+        }
     }
 
     void ServerManagerBase::LinkDeferred() {
@@ -58,6 +100,9 @@ namespace ams::sf::hipc {
         std::scoped_lock lk(m_selection_mutex);
         while (true) {
             this->LinkDeferred();
+            if (auto *overflow = this->GetOverflowSignaled(); overflow != nullptr) {
+                return overflow;
+            }
             auto selected = os::WaitAny(std::addressof(m_multi_wait));
             if (selected == std::addressof(m_request_stop_event_holder)) {
                 return nullptr;
@@ -65,6 +110,10 @@ namespace ams::sf::hipc {
                 m_notify_event.Clear();
             } else {
                 os::UnlinkMultiWaitHolder(selected);
+                {
+                    std::scoped_lock lk(m_deferred_list_mutex);
+                    --m_num_waiting;
+                }
                 return selected;
             }
         }
