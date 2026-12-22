@@ -108,6 +108,9 @@ namespace ams::ncm {
                 case StorageId::BuiltInSystem:  R_THROW(ncm::ResultBuiltInSystemContentMetaDatabaseNotActive());
                 case StorageId::BuiltInUser:    R_THROW(ncm::ResultBuiltInUserContentMetaDatabaseNotActive());
                 case StorageId::SdCard:         R_THROW(ncm::ResultSdCardContentMetaDatabaseNotActive());
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                case StorageId::Host:           R_THROW(ncm::ResultHostContentMetaDatabaseNotActive());
+                #endif
                 default:                        R_THROW(ncm::ResultUnknownContentMetaDatabaseNotActive());
             }
         }
