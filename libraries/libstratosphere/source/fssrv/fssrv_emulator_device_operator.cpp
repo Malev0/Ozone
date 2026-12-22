@@ -14,6 +14,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <stratosphere.hpp>
+#include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
 #include "fssrv_emulator_device_operator.hpp"
 #include "fssrv_emulator_game_card.hpp"
 #include "impl/fssrv_allocator_for_service_framework.hpp"
@@ -53,6 +54,10 @@ namespace ams::fssrv::emu {
             GameCardManagerOperation_Prepare         = 4,
             GameCardManagerOperation_IsNewCardFormat = 0x80,
             GameCardManagerOperation_GetOptionalData = 0x87,
+        };
+
+        enum SdCardManagerOperation : u32 {
+            SdCardManagerOperation_IsSdExpress = 19, /* ns calls the value "IsSdExpress" in its reports. */
         };
 
         enum GameCardDeviceOperation : u32 {
@@ -101,6 +106,14 @@ namespace ams::fssrv::emu {
     }
 
     Result StorageDeviceOperator::OperateOut(ams::sf::Out<s64> out_size, const ams::sf::OutNonSecureBuffer &out, u32 op) {
+        /* [STOCK] A byte. ns rejects a card that is not a microSD Express one (0x1edf3c), so the folder is one. */
+        if (m_type == StorageDeviceType_SdCard && !m_is_device && op == SdCardManagerOperation_IsSdExpress) {
+            R_UNLESS(out.GetSize() >= 1, fs::ResultInvalidSize());
+            out.GetPointer()[0] = 1;
+            out_size.SetValue(1);
+            R_SUCCEED();
+        }
+
         R_UNLESS(this->IsGameCard(), this->Unsupported("OperateOut", op));
 
         u8 * const dst = out.GetPointer();
@@ -176,6 +189,14 @@ namespace ams::fssrv::emu {
         /* [STOCK] Whether the card is in. */
         if (m_type == StorageDeviceType_GameCard) {
             *out = IsGameCardSlotInserted();
+            R_SUCCEED();
+        }
+
+        /* The SD card is in when there is a host folder for it. */
+        if (m_type == StorageDeviceType_SdCard) {
+            auto *source = GetContentSource();
+            std::shared_ptr<fs::fsa::IFileSystem> sd_card;
+            *out = source != nullptr && R_SUCCEEDED(source->OpenSdCardFileSystem(std::addressof(sd_card)));
             R_SUCCEED();
         }
 

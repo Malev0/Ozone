@@ -61,6 +61,40 @@ namespace ams {
             /*   line 5: [NOT STOCK] game card image (.xci), optional               */
             constexpr const char ConfigPath[] = "ounce-hostfs.cfg";
 
+            /* [NOT STOCK] A boot partition whose contents we do not have: the console's size, and zeroes. */
+            class EmptyPartitionFile final : public fs::fsa::IFile, public fs::impl::Newable {
+                public:
+                    static constexpr s64 Size = 32_MB;
+                private:
+                    virtual Result DoRead(size_t *out, s64 offset, void *buffer, size_t size, const fs::ReadOption &option) override {
+                        size_t read_size = 0;
+                        R_TRY(this->DryRead(std::addressof(read_size), offset, size, option, fs::OpenMode_Read));
+                        std::memset(buffer, 0, read_size);
+                        *out = read_size;
+                        R_SUCCEED();
+                    }
+
+                    virtual Result DoGetSize(s64 *out) override { *out = Size; R_SUCCEED(); }
+                    virtual Result DoFlush() override { R_SUCCEED(); }
+
+                    virtual Result DoWrite(s64 offset, const void *buffer, size_t size, const fs::WriteOption &option) override {
+                        AMS_UNUSED(offset, buffer, size, option);
+                        R_THROW(fs::ResultUnsupportedOperation());
+                    }
+
+                    virtual Result DoSetSize(s64 size) override {
+                        AMS_UNUSED(size);
+                        R_THROW(fs::ResultUnsupportedOperation());
+                    }
+
+                    virtual Result DoOperateRange(void *dst, size_t dst_size, fs::OperationId op_id, s64 offset, s64 size, const void *src, size_t src_size) override {
+                        AMS_UNUSED(dst, dst_size, op_id, offset, size, src, src_size);
+                        R_THROW(fs::ResultUnsupportedOperation());
+                    }
+
+                    virtual sf::cmif::DomainObjectId GetDomainObjectId() const override { return sf::cmif::InvalidDomainObjectId; }
+            };
+
             constinit char g_system_root[fs::EntryNameLengthMax + 1] = {};
             constinit char g_sd_card_root[fs::EntryNameLengthMax + 1] = {};
             constinit char g_nand_image[fs::EntryNameLengthMax + 1] = {};
@@ -160,6 +194,8 @@ namespace ams {
                         switch (id) {
                             case fs::BisPartitionId::DeviceTreeBlob:    name = "/DeviceTreeBlob.bin"; break;
                             case fs::BisPartitionId::CalibrationBinary: name = "/CalibrationBinary.bin"; break;
+                            case fs::BisPartitionId::BootPartition1Root: name = "/BootPartition1Root.bin"; break;
+                            case fs::BisPartitionId::BootPartition2Root: name = "/BootPartition2Root.bin"; break;
                             case fs::BisPartitionId::UserDataRoot:
                                 /* The whole user area, so its size is our image's (the console's is 255550554112). */
                                 R_RETURN(OpenNandImageFile(out));
@@ -179,7 +215,6 @@ namespace ams {
                                 /* Not raw storage ids on Switch 2. */
                                 R_THROW(fs::ResultInvalidArgument());
                             default:
-                                /* This includes the two 32 MiB boot partitions (0 and 10), which our image does not have. */
                                 Log("[fs] OpenBisStorage(%u): raw partition not available\n", static_cast<u32>(id));
                                 R_THROW(fs::ResultPartitionNotFound());
                         }
@@ -187,7 +222,13 @@ namespace ams {
                         fs::Path path;
                         R_TRY(path.InitializeWithNormalization(name));
                         R_TRY_CATCH(images.OpenFile(out, path, fs::OpenMode_Read)) {
-                            R_CONVERT(fs::ResultPathNotFound, fs::ResultPartitionNotFound())
+                            R_CATCH(fs::ResultPathNotFound) {
+                                R_UNLESS(id == fs::BisPartitionId::BootPartition1Root || id == fs::BisPartitionId::BootPartition2Root, fs::ResultPartitionNotFound());
+                                auto file = std::make_unique<EmptyPartitionFile>();
+                                R_UNLESS(file != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+                                *out = std::move(file);
+                                R_SUCCEED();
+                            }
                         } R_END_TRY_CATCH;
                         Log("[fs] OpenBisStorage(%u) -> dtb%s\n", static_cast<u32>(id), name);
                         R_SUCCEED();
