@@ -37,6 +37,11 @@ namespace ams::fssrv {
         R_RETURN(g_impl->GetProgramInfo(out, process_id));
     }
 
+    Result GetProgramInfoByProgramId(std::shared_ptr<impl::ProgramInfo> *out, u64 program_id) {
+        R_UNLESS(g_impl != nullptr, fs::ResultProgramInfoNotFound());
+        R_RETURN(g_impl->GetProgramInfoByProgramId(out, program_id));
+    }
+
     void ProgramRegistryImpl::Initialize(ProgramRegistryServiceImpl *service) {
         /* Check pre-conditions. */
         AMS_ASSERT(service != nullptr);

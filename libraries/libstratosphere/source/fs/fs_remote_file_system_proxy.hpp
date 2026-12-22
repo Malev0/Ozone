@@ -415,6 +415,11 @@ namespace ams::fs {
                 R_THROW(fs::ResultNotImplemented());
             }
 
+            Result ListAccessibleSaveDataOwnerId(ams::sf::Out<s32> out_count, const ams::sf::OutArray<ncm::ApplicationId> &out_ids, s32 offset, s32 count, ncm::ApplicationId application_id) {
+                AMS_UNUSED(out_count, out_ids, offset, count, application_id);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
             Result GetProcessEnvironmentSource(ams::sf::Out<u8> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
                 AMS_UNUSED(out, path, attr);
                 R_THROW(fs::ResultNotImplemented());

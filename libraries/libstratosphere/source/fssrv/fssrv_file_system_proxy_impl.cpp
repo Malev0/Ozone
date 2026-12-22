@@ -888,6 +888,19 @@ namespace ams::fssrv {
         R_SUCCEED();
     }
 
+    /* [STOCK] The owners, other than the program itself, whose saves the program's metadata lets it use. */
+    Result FileSystemProxyImpl::ListAccessibleSaveDataOwnerId(ams::sf::Out<s32> out_count, const ams::sf::OutArray<ncm::ApplicationId> &out_ids, s32 offset, s32 count, ncm::ApplicationId application_id) {
+        R_UNLESS(offset >= 0, fs::ResultInvalidOffset());
+        R_UNLESS(count >= 0,  fs::ResultInvalidSize());
+        R_UNLESS(static_cast<size_t>(count) <= out_ids.GetSize(), fs::ResultInvalidSize());
+
+        std::shared_ptr<impl::ProgramInfo> info;
+        R_TRY(GetProgramInfoByProgramId(std::addressof(info), application_id.value));
+
+        info->GetAccessControl()->ListSaveDataOwnedId(out_count.GetPointer(), out_ids.GetPointer(), offset, count);
+        R_SUCCEED();
+    }
+
     Result FileSystemProxyImpl::GetProcessEnvironmentSource(ams::sf::Out<u8> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
         /* Command 660 of Switch 2: 0 for a Switch 1 program and 1 for a Switch 2 one, which ns compares with */
         /* the platform in its content meta. [NOT STOCK] Stock's way to tell them apart is not known. The     */
