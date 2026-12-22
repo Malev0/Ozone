@@ -3871,21 +3871,24 @@ namespace ams::kern {
         const auto aligned_src_last = GetInteger(aligned_src_end) - 1;
         const auto mapping_src_last = GetInteger(mapping_src_end) - 1;
 
-        /* Get the test state and attribute mask. */
+        /* Get the test state and attribute mask. Memory shared with the GPU counts as device shared:  */
+        /* Album has screenshots loaded straight into its image memory with non-secure buffers.         */
+        constexpr u32 GpuSharable = ams::svc::MemoryAttribute_GpuSharable;
+        constexpr u32 GpuShared   = ams::svc::MemoryAttribute_GpuShared;
         u32 test_state;
         u32 test_attr_mask;
         switch (dst_state) {
             case KMemoryState_Ipc:
                 test_state     = KMemoryState_FlagCanUseIpc;
-                test_attr_mask = KMemoryAttribute_All & (~(KMemoryAttribute_PermissionLocked | KMemoryAttribute_IpcLocked));
+                test_attr_mask = KMemoryAttribute_All & (~(KMemoryAttribute_PermissionLocked | KMemoryAttribute_IpcLocked | GpuSharable));
                 break;
             case KMemoryState_NonSecureIpc:
                 test_state     = KMemoryState_FlagCanUseNonSecureIpc;
-                test_attr_mask = KMemoryAttribute_All & (~(KMemoryAttribute_PermissionLocked | KMemoryAttribute_DeviceShared | KMemoryAttribute_IpcLocked));
+                test_attr_mask = KMemoryAttribute_All & (~(KMemoryAttribute_PermissionLocked | KMemoryAttribute_DeviceShared | KMemoryAttribute_IpcLocked | GpuSharable | GpuShared));
                 break;
             case KMemoryState_NonDeviceIpc:
                 test_state     = KMemoryState_FlagCanUseNonDeviceIpc;
-                test_attr_mask = KMemoryAttribute_All & (~(KMemoryAttribute_PermissionLocked | KMemoryAttribute_DeviceShared | KMemoryAttribute_IpcLocked));
+                test_attr_mask = KMemoryAttribute_All & (~(KMemoryAttribute_PermissionLocked | KMemoryAttribute_DeviceShared | KMemoryAttribute_IpcLocked | GpuSharable | GpuShared));
                 break;
             default:
                 R_THROW(svc::ResultInvalidCombination());
