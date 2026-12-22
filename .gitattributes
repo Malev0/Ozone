@@ -11,5 +11,7 @@ emummc/** linguist-vendored
 
 # Mark fatfs as vendored
 exosphere/mariko_fatal/source/fatfs/** linguist-vendored
-fusee/program/source/fatfs/** linguist-vendored# Run by bash on Windows too.
+fusee/program/source/fatfs/** linguist-vendored
+
+# Run by bash on Windows too.
 build-ounce-module.sh text eol=lf
