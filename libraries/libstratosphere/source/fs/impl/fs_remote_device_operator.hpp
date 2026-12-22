@@ -169,6 +169,35 @@ namespace ams::fs::impl {
                 R_RETURN(fsDeviceOperatorGetGameCardDeviceId(std::addressof(m_operator), out.GetPointer(), out.GetSize(), size));
             }
 
+            Result SetSpeedEmulationMode(s32 mode) {
+                AMS_UNUSED(mode);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result GetSpeedEmulationMode(ams::sf::Out<s32> out) {
+                AMS_UNUSED(out);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result SetApplicationStorageSpeed(s32 speed) {
+                AMS_UNUSED(speed);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result SetGameCardClockRateForSpeedEmulation(s32 clock_rate) {
+                AMS_UNUSED(clock_rate);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ClearGameCardClockRateForSpeedEmulation() {
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ClearDeviceSimulationEvent(u32 type) {
+                AMS_UNUSED(type);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
             Result OpenStorageDeviceManager(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceManager>> out, u8 type) {
                 ::Service s;
                 R_TRY(serviceDispatchIn(std::addressof(m_operator.s), 800, type,

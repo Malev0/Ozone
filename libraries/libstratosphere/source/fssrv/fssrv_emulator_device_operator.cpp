@@ -371,6 +371,36 @@ namespace ams::fssrv::emu {
         R_SUCCEED();
     }
 
+    /* [NOT STOCK] Storage speed settings only slow real devices down. They are accepted and ignored here. */
+    Result DeviceOperator::SetSpeedEmulationMode(s32 mode) {
+        AMS_UNUSED(mode);
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::GetSpeedEmulationMode(ams::sf::Out<s32> out) {
+        *out = 0;
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::SetApplicationStorageSpeed(s32 speed) {
+        AMS_UNUSED(speed);
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::SetGameCardClockRateForSpeedEmulation(s32 clock_rate) {
+        AMS_UNUSED(clock_rate);
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::ClearGameCardClockRateForSpeedEmulation() {
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::ClearDeviceSimulationEvent(u32 type) {
+        AMS_UNUSED(type);
+        R_SUCCEED();
+    }
+
     Result DeviceOperator::OpenStorageDeviceManager(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceManager>> out, u8 type) {
         FS_DEVOP_LOG("OpenStorageDeviceManager");
         auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IStorageDeviceManager, StorageDeviceManager>(type);
