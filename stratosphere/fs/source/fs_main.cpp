@@ -132,11 +132,20 @@ namespace ams {
                     virtual Result OpenDataFile(std::unique_ptr<fs::fsa::IFile> *out, ncm::DataId id, ncm::StorageId storage_id) override {
                         Log("[fs] OpenDataStorageByDataId(%016lx, storage %u)\n", id.value, static_cast<u32>(storage_id));
                         R_UNLESS(storage_id == ncm::StorageId::BuiltInSystem, fs::ResultTargetNotFound());
-                        HostFileSystem images("romfs");
                         char name[32];
                         util::TSNPrintf(name, sizeof(name), "/%016lx.romfs", id.value);
                         fs::Path path;
                         R_TRY(path.InitializeWithNormalization(name));
+
+                        /* [NOT STOCK] An image in romfs-override replaces the firmware's own. Used to edit the  */
+                        /* list of games that must be updated before they start (0400000000000828).             */
+                        HostFileSystem overrides("romfs-override");
+                        if (R_SUCCEEDED(overrides.OpenFile(out, path, fs::OpenMode_Read))) {
+                            Log("[fs] %016lx: using romfs-override\n", id.value);
+                            R_SUCCEED();
+                        }
+
+                        HostFileSystem images("romfs");
                         R_TRY_CATCH(images.OpenFile(out, path, fs::OpenMode_Read)) {
                             R_CONVERT(fs::ResultPathNotFound, fs::ResultTargetNotFound())
                         } R_END_TRY_CATCH;

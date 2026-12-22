@@ -160,6 +160,28 @@ namespace ams {
 
         }
 
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        /* [NOT STOCK] A console's system database lists the installed system update (0400000000000816),  */
+        /* and ns compares its version with the system version a game needs. The emulator's firmware has  */
+        /* no content metas, so register that one record, with the version the firmware reports.          */
+        Result RegisterRunningSystemUpdate() {
+            constexpr u64 SystemUpdateProgramId = 0x0400000000000816;
+
+            ncm::ContentMetaDatabase db;
+            R_TRY(ncm::OpenContentMetaDatabase(std::addressof(db), ncm::StorageId::BuiltInSystem));
+
+            /* hos versions are major.minor.micro in the top three bytes; metas use 6, 6 and 4 bits. */
+            const u32 hos_version = static_cast<u32>(hos::GetVersion());
+            const u32 version     = (((hos_version >> 24) & 0xFF) << 26) | (((hos_version >> 16) & 0x3F) << 20) | (((hos_version >> 8) & 0xF) << 16);
+
+            const auto key = ncm::ContentMetaKey::Make(SystemUpdateProgramId, version, ncm::ContentMetaType::SystemUpdate);
+            const ncm::ContentMetaHeader header = { .extended_header_size = 0, .content_count = 0, .content_meta_count = 0, .attributes = 0, .platform = ncm::ContentMetaPlatform::Nx };
+
+            /* Not committed: it follows the firmware of each boot. */
+            R_RETURN(db.Set(key, std::addressof(header), sizeof(header)));
+        }
+        #endif
+
         void NcmMain() {
             /* Initialize spl. */
             spl::Initialize();
@@ -176,6 +198,10 @@ namespace ams {
 
             /* Create and initialize the content manager. */
             R_ABORT_UNLESS(g_ncm_manager_service_object.GetImpl().Initialize(ManagerConfig));
+
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            R_ABORT_UNLESS(RegisterRunningSystemUpdate());
+            #endif
 
 
             /* Initialize ncm's server and start threads. */
