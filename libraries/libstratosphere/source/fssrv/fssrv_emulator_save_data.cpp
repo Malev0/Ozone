@@ -208,6 +208,7 @@ namespace ams::fssrv::emu {
     }
 
     Result CreateSaveData(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info) {
+        AMS_LOG("[fs] CreateSaveData(%016" PRIx64 ", type %u, space %u, size 0x%" PRIx64 ")\n", attribute.program_id.value, static_cast<u32>(attribute.type), static_cast<u32>(creation_info.space_id), creation_info.size);
         std::scoped_lock lk(g_create_mutex);
 
         std::shared_ptr<fs::fsa::IFileSystem> fs;
@@ -260,6 +261,10 @@ namespace ams::fssrv::emu {
     Result OpenSaveData(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute) {
         std::shared_ptr<fs::fsa::IFileSystem> fs;
         R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+
+        ON_RESULT_FAILURE {
+            AMS_LOG("[fs] OpenSaveData(%016" PRIx64 ", type %u, space %u) failed\n", attribute.program_id.value, static_cast<u32>(attribute.type), static_cast<u32>(space_id));
+        };
 
         fs::SaveDataId save_id;
         R_TRY(ResolveId(std::addressof(save_id), fs.get(), attribute));

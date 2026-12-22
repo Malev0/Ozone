@@ -89,7 +89,9 @@ namespace ams::fs {
         ExtensionContext = 2,
     };
 
-    struct SaveDataMetaInfo {
+    /* [STOCK] Clients send this after the attribute and creation info. IPC arguments are laid out by ascending */
+    /* alignment, so it has to be aligned like those are.                                                       */
+    struct alignas(8) SaveDataMetaInfo {
         u32 size;
         SaveDataMetaType type;
         u8 reserved[0xB];
