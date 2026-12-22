@@ -20,6 +20,7 @@
 #include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
 #include "fssrv_emulator_save_data.hpp"
 #include "fssrv_emulator_device_operator.hpp"
+#include "fssrv_emulator_error_context.hpp"
 #include "fssrv_emulator_event_notifier.hpp"
 #include "fssrv_emulator_game_card.hpp"
 #include "fssrv_emulator_nca_service.hpp"
@@ -1008,9 +1009,12 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::NotifyErrorContextServiceReady() {
-        /* Command 1400 [15.0.0+]: the error context service (ectx, hosted by glue) is up, so FS can */
-        /* attach error contexts to its error reports from now on. FS sends none yet.                */
+        /* Command 1400 [15.0.0+]: the error context service (ectx, hosted by glue) is up, so FS */
+        /* registers its errors there from now on.                                              */
         /* TODO: check the caller's NotifyErrorContextServiceReady permission (GetProgramInfo).      */
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        emu::InitializeErrorContext();
+        #endif
         g_error_context_service_ready = true;
         R_SUCCEED();
     }
@@ -1063,6 +1067,13 @@ namespace ams::fssrv {
     Result FileSystemProxyImpl::SetSdCardAccessibility(bool accessible) {
         /* ns enables SD card access once its checks pass. The emulated SD card is always */
         /* readable, so the flag is only kept for IsSdCardAccessible.                     */
+        #if defined(AMS_BUILD_FOR_DEBUGGING)
+        {
+            char buf[0x40];
+            const int len = util::TSNPrintf(buf, sizeof(buf), "[fs] SetSdCardAccessibility(%d)\n", accessible);
+            static_cast<void>(svc::OutputDebugString(buf, len));
+        }
+        #endif
         g_sd_card_accessible = accessible;
         R_SUCCEED();
     }
