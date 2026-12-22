@@ -156,9 +156,68 @@ namespace ams::kern::svc {
             R_SUCCEED();
         }
 
+
+        #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+        /* [S2] Map or unmap pages in the calling server's remote region, paid for by a client process. */
+        Result UpdateRemoteMemory(ams::svc::Handle process_handle, uintptr_t address, size_t size, bool map) {
+            R_UNLESS(util::IsAligned(address, PageSize), svc::ResultInvalidAddress());
+            R_UNLESS(util::IsAligned(size,    PageSize), svc::ResultInvalidSize());
+            R_UNLESS(size > 0,                           svc::ResultInvalidSize());
+            R_UNLESS((address < address + size),         svc::ResultInvalidMemoryRegion());
+
+            auto &page_table = GetCurrentProcess().GetPageTable();
+            R_UNLESS(page_table.IsInAliasRegion(address, size), svc::ResultInvalidMemoryRegion());
+
+            KScopedAutoObject client = GetCurrentProcess().GetHandleTable().GetObject<KProcess>(process_handle);
+            R_UNLESS(client.IsNotNull(), svc::ResultInvalidHandle());
+
+            if (map) {
+                R_RETURN(page_table.MapPhysicalMemory(address, size, client.GetPointerUnsafe()));
+            } else {
+                R_RETURN(page_table.UnmapPhysicalMemory(address, size, client.GetPointerUnsafe()));
+            }
+        }
+
+        /* [S2] 0x87/0x88 are unnamed on SwitchBrew. [NOT STOCK] Inferred from gsv1, their only caller: it commits   */
+        /* and releases its own address ranges with them, so they behave like Map/UnmapPhysicalMemory for a process */
+        /* without system resource.                                                                                */
+        Result UpdateOwnMemory(uintptr_t address, size_t size, bool map) {
+            R_UNLESS(util::IsAligned(address, PageSize), svc::ResultInvalidAddress());
+            R_UNLESS(util::IsAligned(size,    PageSize), svc::ResultInvalidSize());
+            R_UNLESS(size > 0,                           svc::ResultInvalidSize());
+            R_UNLESS((address < address + size),         svc::ResultInvalidMemoryRegion());
+
+            auto &page_table = GetCurrentProcess().GetPageTable();
+            const Result result = !page_table.IsInAliasRegion(address, size) ? Result(svc::ResultInvalidMemoryRegion()) :
+                                  map ? page_table.MapPhysicalMemory(address, size) : page_table.UnmapPhysicalMemory(address, size);
+            if (R_FAILED(result)) {
+                MESOSPHERE_LOG("svc 0x%x(%lx, %lx) for %s failed %08x\n", map ? 0x87 : 0x88, address, size, GetCurrentProcess().GetName(), result.GetValue());
+            }
+            R_RETURN(result);
+        }
+        #endif
+
     }
 
     /* =============================    64 ABI    ============================= */
+
+    #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    Result MapRemoteMemory64(ams::svc::Handle process_handle, ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateRemoteMemory(process_handle, address, size, true));
+    }
+
+    Result UnmapRemoteMemory64(ams::svc::Handle process_handle, ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateRemoteMemory(process_handle, address, size, false));
+    }
+
+    Result MapPhysicalMemory8764(ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateOwnMemory(address, size, true));
+    }
+
+    Result UnmapPhysicalMemory8864(ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateOwnMemory(address, size, false));
+    }
+    #endif
 
     Result SetHeapSize64(ams::svc::Address *out_address, ams::svc::Size size) {
         static_assert(sizeof(*out_address) == sizeof(uintptr_t));
@@ -219,5 +278,23 @@ namespace ams::kern::svc {
     Result SetUnsafeLimit64From32(ams::svc::Size limit) {
         R_RETURN(SetUnsafeLimit(limit));
     }
+
+    #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+    Result MapRemoteMemory64From32(ams::svc::Handle process_handle, ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateRemoteMemory(process_handle, address, size, true));
+    }
+
+    Result UnmapRemoteMemory64From32(ams::svc::Handle process_handle, ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateRemoteMemory(process_handle, address, size, false));
+    }
+
+    Result MapPhysicalMemory8764From32(ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateOwnMemory(address, size, true));
+    }
+
+    Result UnmapPhysicalMemory8864From32(ams::svc::Address address, ams::svc::Size size) {
+        R_RETURN(UpdateOwnMemory(address, size, false));
+    }
+    #endif
 
 }

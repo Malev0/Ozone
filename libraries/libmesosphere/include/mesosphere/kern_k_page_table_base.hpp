@@ -488,8 +488,9 @@ namespace ams::kern {
             Result CleanupForIpcServer(KProcessAddress address, size_t size, KMemoryState dst_state);
             Result CleanupForIpcClient(KProcessAddress address, size_t size, KMemoryState dst_state);
 
-            Result MapPhysicalMemory(KProcessAddress address, size_t size);
-            Result UnmapPhysicalMemory(KProcessAddress address, size_t size);
+            /* client: the process whose remote memory pays for the pages (svc::MapRemoteMemory), else null. */
+            Result MapPhysicalMemory(KProcessAddress address, size_t size, KProcess *client = nullptr);
+            Result UnmapPhysicalMemory(KProcessAddress address, size_t size, KProcess *client = nullptr);
 
             Result MapPhysicalMemoryUnsafe(KProcessAddress address, size_t size);
             Result UnmapPhysicalMemoryUnsafe(KProcessAddress address, size_t size);

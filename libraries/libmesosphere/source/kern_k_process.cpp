@@ -233,6 +233,8 @@ namespace ams::kern {
 
         /* Clear remaining fields. */
         m_num_running_threads         = 0;
+        m_remote_memory_usage         = 0;
+        m_remote_memory_usage_max     = 0;
         m_num_process_switches        = 0;
         m_num_thread_switches         = 0;
         m_num_fpu_switches            = 0;

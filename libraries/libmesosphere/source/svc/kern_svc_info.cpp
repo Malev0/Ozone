@@ -50,7 +50,7 @@ namespace ams::kern::svc {
                     *out = GetInteger(process->GetPageTable().GetAliasRegionStart());
                     break;
                 case ams::svc::InfoType_AliasRegionSize:
-                    *out = process->GetPageTable().GetAliasRegionSize();
+                    *out = process->GetPageTable().GetAliasRegionSize() / (process->HasRemoteRegion() ? 2 : 1);
                     break;
                 case ams::svc::InfoType_HeapRegionAddress:
                     *out = GetInteger(process->GetPageTable().GetHeapRegionStart());
@@ -118,14 +118,18 @@ namespace ams::kern::svc {
                 case ams::svc::InfoType_ShadowStackRegionSize:
                     *out = process->GetPageTable().GetShadowStackRegionSize();
                     break;
+                /* [S2] Remote memory: pages a server maps for a client (svc::MapRemoteMemory). */
                 case ams::svc::InfoType_RemoteRegionAddress:
+                    *out = process->HasRemoteRegion() ? GetInteger(process->GetPageTable().GetAliasRegionStart()) + process->GetPageTable().GetAliasRegionSize() / 2 : 0;
+                    break;
                 case ams::svc::InfoType_RemoteRegionSize:
+                    *out = process->HasRemoteRegion() ? process->GetPageTable().GetAliasRegionSize() / 2 : 0;
+                    break;
                 case ams::svc::InfoType_RemoteMemorySize:
+                    *out = KProcess::RemoteMemorySize;
+                    break;
                 case ams::svc::InfoType_RemoteMemoryUsageMax:
-                    /* [S2] GPU remote memory. TODO(S2): model the remote region; until then every process */
-                    /* has an empty one (SwitchBrew names these types but not their values).               */
-                    MESOSPHERE_LOG("GetInfo(%u) for %s: remote region not modelled, returning 0\n", static_cast<u32>(info_type), process->GetName());
-                    *out = 0;
+                    *out = process->GetRemoteMemoryUsageMax();
                     break;
                 case ams::svc::InfoType_AllocateAlignment:
                     /* [S2] SwitchBrew: ProcessPageSize. */

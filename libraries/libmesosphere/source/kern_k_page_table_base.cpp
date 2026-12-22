@@ -4480,7 +4480,7 @@ namespace ams::kern {
 
     #pragma GCC pop_options
 
-    Result KPageTableBase::MapPhysicalMemory(KProcessAddress address, size_t size) {
+    Result KPageTableBase::MapPhysicalMemory(KProcessAddress address, size_t size, KProcess *client) {
         /* Lock the physical memory lock. */
         KScopedLightLock phys_lk(m_map_physical_memory_lock);
 
@@ -4532,12 +4532,16 @@ namespace ams::kern {
             /* Allocate and map the memory. */
             {
                 /* Reserve the memory from the process resource limit. */
-                KScopedResourceReservation memory_reservation(m_resource_limit, ams::svc::LimitableResource_PhysicalMemoryMax, size - mapped_size);
+                /* [S2] Remote memory comes out of the client's allowance and pool instead. */
+                KScopedResourceReservation memory_reservation(client == nullptr ? m_resource_limit : nullptr, ams::svc::LimitableResource_PhysicalMemoryMax, size - mapped_size);
                 R_UNLESS(memory_reservation.Succeeded(), svc::ResultLimitReached());
+
+                R_UNLESS(client == nullptr || client->ReserveRemoteMemory(size - mapped_size), svc::ResultLimitReached());
+                auto remote_guard = SCOPE_GUARD { if (client != nullptr) { client->ReleaseRemoteMemory(size - mapped_size); } };
 
                 /* Allocate pages for the new memory. */
                 KPageGroup pg(m_block_info_manager);
-                R_TRY(Kernel::GetMemoryManager().AllocateForProcess(std::addressof(pg), (size - mapped_size) / PageSize, m_allocate_option, GetCurrentProcess().GetId(), m_heap_fill_value));
+                R_TRY(Kernel::GetMemoryManager().AllocateForProcess(std::addressof(pg), (size - mapped_size) / PageSize, client == nullptr ? m_allocate_option : client->GetAllocateOption(), GetCurrentProcess().GetId(), m_heap_fill_value));
 
                 /* If we fail in the next bit (or retry), we need to cleanup the pages. */
                 auto pg_guard = SCOPE_GUARD {
@@ -4718,9 +4722,12 @@ namespace ams::kern {
 
                     /* We succeeded, so commit the memory reservation. */
                     memory_reservation.Commit();
+                    remote_guard.Cancel();
 
                     /* Increase our tracked mapped size. */
-                    m_mapped_physical_memory_size += (size - mapped_size);
+                    if (client == nullptr) {
+                        m_mapped_physical_memory_size += (size - mapped_size);
+                    }
 
                     /* Update the relevant memory blocks. */
                     m_memory_block_manager.UpdateIfMatch(std::addressof(allocator), address, size / PageSize,
@@ -4735,7 +4742,7 @@ namespace ams::kern {
         }
     }
 
-    Result KPageTableBase::UnmapPhysicalMemory(KProcessAddress address, size_t size) {
+    Result KPageTableBase::UnmapPhysicalMemory(KProcessAddress address, size_t size, KProcess *client) {
         /* Lock the physical memory lock. */
         KScopedLightLock phys_lk(m_map_physical_memory_lock);
 
@@ -4847,8 +4854,12 @@ namespace ams::kern {
         }
 
         /* Release the memory resource. */
-        m_mapped_physical_memory_size -= mapped_size;
-        m_resource_limit->Release(ams::svc::LimitableResource_PhysicalMemoryMax, mapped_size);
+        if (client == nullptr) {
+            m_mapped_physical_memory_size -= mapped_size;
+            m_resource_limit->Release(ams::svc::LimitableResource_PhysicalMemoryMax, mapped_size);
+        } else {
+            client->ReleaseRemoteMemory(mapped_size);
+        }
 
         /* Update memory blocks. */
         m_memory_block_manager.Update(std::addressof(allocator), address, size / PageSize, KMemoryState_Free, KMemoryPermission_None, KMemoryAttribute_None, KMemoryBlockDisableMergeAttribute_None, clear_merge_attr);

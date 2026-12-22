@@ -19,7 +19,11 @@
 #define AMS_SVC_FOREACH_VIRT_GPU_DEFINITION(HANDLER, NAMESPACE, INPUT, OUTPUT) \
     HANDLER(0x80, Result, SetGpuMemoryAttribute, INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size), INPUT(uint32_t, mask), INPUT(uint32_t, attr)) \
     HANDLER(0x81, Result, LockGpuSharableMemory, OUTPUT(::ams::svc::NAMESPACE::PhysicalMemoryInfo, out_info), INPUT(::ams::svc::Handle, process_handle), INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size)) \
-    HANDLER(0x82, Result, UnlockGpuSharableMemory, INPUT(::ams::svc::Handle, process_handle), INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size))
+    HANDLER(0x82, Result, UnlockGpuSharableMemory, INPUT(::ams::svc::Handle, process_handle), INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size)) \
+    HANDLER(0x84, Result, MapRemoteMemory, INPUT(::ams::svc::Handle, process_handle), INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size)) \
+    HANDLER(0x85, Result, UnmapRemoteMemory, INPUT(::ams::svc::Handle, process_handle), INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size)) \
+    HANDLER(0x87, Result, MapPhysicalMemory87, INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size)) \
+    HANDLER(0x88, Result, UnmapPhysicalMemory88, INPUT(::ams::svc::Address, address), INPUT(::ams::svc::Size, size))
 #else
 #define AMS_SVC_FOREACH_VIRT_GPU_DEFINITION(HANDLER, NAMESPACE, INPUT, OUTPUT)
 #endif

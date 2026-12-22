@@ -267,12 +267,12 @@ namespace ams::kern::arch::arm64 {
                 R_RETURN(m_page_table.CleanupForIpcClient(address, size, dst_state));
             }
 
-            Result MapPhysicalMemory(KProcessAddress address, size_t size) {
-                R_RETURN(m_page_table.MapPhysicalMemory(address, size));
+            Result MapPhysicalMemory(KProcessAddress address, size_t size, KProcess *client = nullptr) {
+                R_RETURN(m_page_table.MapPhysicalMemory(address, size, client));
             }
 
-            Result UnmapPhysicalMemory(KProcessAddress address, size_t size) {
-                R_RETURN(m_page_table.UnmapPhysicalMemory(address, size));
+            Result UnmapPhysicalMemory(KProcessAddress address, size_t size, KProcess *client = nullptr) {
+                R_RETURN(m_page_table.UnmapPhysicalMemory(address, size, client));
             }
 
             Result MapPhysicalMemoryUnsafe(KProcessAddress address, size_t size) {
