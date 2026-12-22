@@ -777,7 +777,23 @@ namespace ams::sf::impl {
             }
     };
 
+    #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+    /* Called with the result of a failed command before its reply is written; gives the result to reply with. */
+    using ErrorReplyHook = Result (*)(Result);
+    extern constinit ErrorReplyHook g_error_reply_hook;
+    #endif
+
     class HipcCommandProcessorCommon : public sf::cmif::ServerMessageProcessor {
+        protected:
+            /* [STOCK] On a Switch 2 console, a reply's padding and the data of a failed command are zero. */
+            /* Without this, they hold what the request left in the message buffer.                       */
+            static ALWAYS_INLINE void ClearReplyData(const HipcRequest &response, size_t raw_size) {
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                std::memset(response.data_words, 0, util::AlignUp(raw_size, 0x4) + 0x10);
+                #else
+                AMS_UNUSED(response, raw_size);
+                #endif
+            }
         public:
             virtual void SetImplementationProcessor(sf::cmif::ServerMessageProcessor *) override final { /* ... */ }
 
@@ -787,6 +803,7 @@ namespace ams::sf::impl {
                     .type = CmifCommandType_Invalid, /* Really response */
                     .num_data_words = static_cast<u32>((util::AlignUp(raw_size, 0x4) + 0x10 /* padding */) / sizeof(u32)),
                 );
+                ClearReplyData(response, raw_size);
                 out_raw_data = cmif::PointerAndSize(util::AlignUp(reinterpret_cast<uintptr_t>(response.data_words), 0x10), raw_size);
             }
 
@@ -833,6 +850,7 @@ namespace ams::sf::impl {
                     .num_copy_handles = CommandMeta::NumOutCopyHandles,
                     .num_move_handles = static_cast<u32>(CommandMeta::NumOutMoveHandles + runtime_metadata.GetOutObjectCount()),
                 );
+                ClearReplyData(response, raw_size);
                 out_raw_data = cmif::PointerAndSize(util::AlignUp(reinterpret_cast<uintptr_t>(response.data_words), 0x10), raw_size);
                 return response;
             }
@@ -1203,6 +1221,12 @@ namespace ams::sf::impl {
             }
 
             if (R_FAILED(command_result)) {
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                if (g_error_reply_hook != nullptr) {
+                    command_result = g_error_reply_hook(command_result);
+                }
+                #endif
+
                 cmif::PointerAndSize out_raw_data;
                 ctx.processor->PrepareForErrorReply(ctx, out_raw_data, runtime_metadata);
                 R_TRY(GetCmifOutHeaderPointer(out_header_ptr, out_raw_data));
