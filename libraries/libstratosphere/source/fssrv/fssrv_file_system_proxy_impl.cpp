@@ -154,6 +154,27 @@ namespace ams::fssrv {
             return storage_id == ncm::StorageId::BuiltInSystem;
         }
 
+        /* A program named only by its ID is where the title is installed, or on the card. */
+        constexpr const ncm::StorageId TitleStorages[] = { ncm::StorageId::BuiltInUser, ncm::StorageId::SdCard, ncm::StorageId::GameCard };
+
+        Result OpenDataStorageOfProgram(std::shared_ptr<fs::IStorage> *out, ncm::ProgramId program_id) {
+            Result result = fs::ResultTargetNotFound();
+            for (const auto storage_id : TitleStorages) {
+                result = emu::OpenDataStorageOfProgram(out, program_id, storage_id, true);
+                R_SUCCEED_IF(R_SUCCEEDED(result));
+            }
+            R_THROW(result);
+        }
+
+        Result OpenFileSystemOfProgram(std::shared_ptr<fs::fsa::IFileSystem> *out, ncm::ProgramId program_id, u32 type) {
+            Result result = fs::ResultTargetNotFound();
+            for (const auto storage_id : TitleStorages) {
+                result = emu::OpenFileSystemOfProgram(out, program_id, storage_id, type, true);
+                R_SUCCEED_IF(R_SUCCEEDED(result));
+            }
+            R_THROW(result);
+        }
+
         template<typename Interface, typename Adapter>
         Result WrapStorage(ams::sf::Out<ams::sf::SharedPointer<Interface>> &out, std::shared_ptr<fs::IStorage> &&storage) {
             auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<Interface, Adapter>(std::move(storage));
@@ -196,7 +217,7 @@ namespace ams::fssrv {
 
     Result FileSystemProxyImpl::OpenFileSystemWithPatch(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, ncm::ProgramId program_id, u32 type) {
         std::shared_ptr<fs::fsa::IFileSystem> fs;
-        R_TRY(emu::OpenFileSystemOfProgram(std::addressof(fs), program_id, ncm::StorageId::BuiltInUser, type, true));
+        R_TRY(OpenFileSystemOfProgram(std::addressof(fs), program_id, type));
         R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
@@ -221,7 +242,7 @@ namespace ams::fssrv {
 
     Result FileSystemProxyImpl::OpenDataFileSystemByProgramId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, ncm::ProgramId program_id) {
         std::shared_ptr<fs::fsa::IFileSystem> fs;
-        R_TRY(emu::OpenFileSystemOfProgram(std::addressof(fs), program_id, ncm::StorageId::BuiltInUser, fs::impl::FileSystemProxyType_Rom, true));
+        R_TRY(OpenFileSystemOfProgram(std::addressof(fs), program_id, fs::impl::FileSystemProxyType_Rom));
         R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
@@ -723,6 +744,7 @@ namespace ams::fssrv {
         R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
         if (!IsHostBackedStorage(storage_id)) {
             std::shared_ptr<fs::IStorage> storage;
+            R_UNLESS(storage_id != ncm::StorageId::None, fs::ResultTargetNotFound());
             R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, storage_id, true));
             R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
         }
@@ -735,6 +757,7 @@ namespace ams::fssrv {
         R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
         if (!IsHostBackedStorage(storage_id)) {
             std::shared_ptr<fs::IStorage> storage;
+            R_UNLESS(storage_id != ncm::StorageId::None, fs::ResultTargetNotFound());
             R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, storage_id, true));
             R_RETURN((WrapStorage<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, std::move(storage))));
         }
@@ -748,7 +771,7 @@ namespace ams::fssrv {
             R_SUCCEED();
         }
         std::shared_ptr<fs::IStorage> storage;
-        R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser, true));
+        R_TRY(OpenDataStorageOfProgram(std::addressof(storage), program_id));
         R_RETURN((WrapStorage<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, std::move(storage))));
     }
 
@@ -758,7 +781,7 @@ namespace ams::fssrv {
             R_SUCCEED();
         }
         std::shared_ptr<fs::IStorage> storage;
-        R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser, true));
+        R_TRY(OpenDataStorageOfProgram(std::addressof(storage), program_id));
         R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
