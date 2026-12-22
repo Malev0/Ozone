@@ -1184,7 +1184,14 @@ namespace ams::fssrv {
         R_SUCCEED_IF(program_id == ncm::InvalidProgramId);
 
         std::shared_ptr<fs::IStorage> storage;
-        const Result res = OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser);
+        /* Look where the title is, in kaiHEN's order. */
+        Result res = OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser);
+        for (const auto storage_id : { ncm::StorageId::SdCard, ncm::StorageId::GameCard }) {
+            if (R_SUCCEEDED(res)) {
+                break;
+            }
+            res = OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, storage_id);
+        }
         emu::KeepMods(out.GetPointer(), std::move(storage), res);
         R_SUCCEED();
     }
