@@ -44,7 +44,7 @@ namespace ams::kern::board::qemu::virt::smc {
 
     namespace {
 
-        /* Values reported for configuration items: a retail console with no development features. */
+        /* Values reported for configuration items. */
         bool GetConfigValue(u64 *out, u64 item) {
             switch (item) {
                 case static_cast<u64>(ConfigItem::ExosphereApiVersion):
@@ -57,25 +57,30 @@ namespace ams::kern::board::qemu::virt::smc {
                 case static_cast<u64>(ConfigItem::ExosphereSupportedHosVersion):
                     *out = GetTargetFirmware();
                     return true;
-                case static_cast<u64>(ConfigItem::IsRetail):
+                /* What a retail console on 23.0.1 reports. Items 0-64 that are not listed fail with InvalidArgument there. */
+                case static_cast<u64>(ConfigItem::SecurityEngineIrqNumber):
+                    *out = 0x30;
+                    return true;
+                case static_cast<u64>(ConfigItem::HardwareType):
+                case static_cast<u64>(ConfigItem::MemoryMode):
+                case static_cast<u64>(ConfigItem::DeviceUniqueKeyGeneration):
                     *out = 1;
                     return true;
+                case static_cast<u64>(ConfigItem::IsRetail):
+                    *out = 2;
+                    return true;
+                case static_cast<u64>(ConfigItem::DeviceId): /* Not provisioned on the virtual console. */
                 case static_cast<u64>(ConfigItem::DisableProgramVerification):
-                case static_cast<u64>(ConfigItem::DramId):
-                case static_cast<u64>(ConfigItem::SecurityEngineIrqNumber):
-                case static_cast<u64>(ConfigItem::Version):
-                case static_cast<u64>(ConfigItem::HardwareType):
-                case static_cast<u64>(ConfigItem::IsRecoveryBoot):
-                case static_cast<u64>(ConfigItem::DeviceId):
-                case static_cast<u64>(ConfigItem::BootReason):
-                case static_cast<u64>(ConfigItem::MemoryMode):
                 case static_cast<u64>(ConfigItem::IsDebugMode):
                 case static_cast<u64>(ConfigItem::KernelConfiguration):
-                case static_cast<u64>(ConfigItem::IsChargerHiZModeEnabled):
                 case static_cast<u64>(ConfigItem::IsQuest):
-                case static_cast<u64>(ConfigItem::RegulatorType):
-                case static_cast<u64>(ConfigItem::DeviceUniqueKeyGeneration):
+                case 18:
+                case 19:
                 case 21: /* Ounce: IsDevelopmentFunctionEnabled. */
+                case 22:
+                case 32:
+                case 33:
+                /* Extension items. */
                 case static_cast<u64>(ConfigItem::ExosphereNeedsReboot):
                 case static_cast<u64>(ConfigItem::ExosphereNeedsShutdown):
                 case static_cast<u64>(ConfigItem::ExosphereGitCommitHash):
@@ -106,8 +111,8 @@ namespace ams::kern::board::qemu::virt::smc {
                         args->r[1] = value;
                         args->r[0] = static_cast<u64>(SmcResult::Success);
                     } else {
-                        MESOSPHERE_LOG("SMC GetConfig: unknown item %lu, returning NotImplemented\n", args->r[1]);
-                        args->r[0] = static_cast<u64>(SmcResult::NotImplemented);
+                        MESOSPHERE_LOG("SMC GetConfig: item %lu, returning InvalidArgument\n", args->r[1]);
+                        args->r[0] = static_cast<u64>(SmcResult::InvalidArgument);
                     }
                 }
                 break;

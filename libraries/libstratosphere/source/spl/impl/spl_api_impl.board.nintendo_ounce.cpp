@@ -71,9 +71,7 @@ namespace ams::spl::impl {
 
     /* General. */
     Result GetConfig(u64 *out, ConfigItem key) {
-        /* Nintendo explicitly blacklists package2 hash, which must be gotten via bespoke api. */
-        R_UNLESS(key != ConfigItem::Package2Hash, spl::ResultInvalidArgument());
-
+        /* Package2Hash fails like every other unsupported item: the secure monitor reports InvalidArgument. */
         smc::Result res = smc::GetConfig(out, 1, key);
 
         R_RETURN(smc::ConvertResult(res));
