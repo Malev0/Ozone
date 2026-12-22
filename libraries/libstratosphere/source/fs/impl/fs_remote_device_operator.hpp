@@ -19,6 +19,78 @@
 namespace ams::fs::impl {
 
     #if defined(ATMOSPHERE_OS_HORIZON)
+    /* [STOCK] The Switch 2 storage device manager's wire format, as the 23.0.1 clients use it. */
+    /* Only what our own clients (ncm) need is here; the rest reports UnsupportedOperation.    */
+    class RemoteStorageDeviceOperator {
+        private:
+            ::Service m_service;
+        public:
+            RemoteStorageDeviceOperator(::Service &s) : m_service(s) { /* ... */ }
+
+            virtual ~RemoteStorageDeviceOperator() {
+                serviceClose(std::addressof(m_service));
+            }
+        public:
+            Result Operate(u32 op) {
+                R_RETURN(serviceDispatchIn(std::addressof(m_service), 0, op));
+            }
+
+            Result OperateOut(ams::sf::Out<s64> out_size, const ams::sf::OutNonSecureBuffer &out, u32 op) {
+                R_RETURN(serviceDispatchInOut(std::addressof(m_service), 10, op, *out_size.GetPointer(),
+                    .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out | SfBufferAttr_HipcMapTransferAllowsNonSecure },
+                    .buffers      = { { out.GetPointer(), out.GetSize() } },
+                ));
+            }
+
+            Result OperateIn(const ams::sf::InNonSecureBuffer &, s64, s64, u32) { R_THROW(fs::ResultUnsupportedOperation()); }
+            Result OperateOut2(ams::sf::Out<s64>, const ams::sf::OutNonSecureBuffer &, ams::sf::Out<s64>, const ams::sf::OutNonSecureBuffer &, u32) { R_THROW(fs::ResultUnsupportedOperation()); }
+            Result OperateInOut(ams::sf::Out<s64>, const ams::sf::OutNonSecureBuffer &, const ams::sf::InNonSecureBuffer &, s64, s64, u32) { R_THROW(fs::ResultUnsupportedOperation()); }
+            Result OperateIn2Out(ams::sf::Out<s64>, const ams::sf::OutNonSecureBuffer &, const ams::sf::InNonSecureBuffer &, const ams::sf::InNonSecureBuffer &, s64, s64, u32) { R_THROW(fs::ResultUnsupportedOperation()); }
+    };
+    static_assert(fssrv::sf::IsIStorageDeviceOperator<RemoteStorageDeviceOperator>);
+
+    class RemoteStorageDeviceManager {
+        private:
+            ::Service m_service;
+        public:
+            RemoteStorageDeviceManager(::Service &s) : m_service(s) { /* ... */ }
+
+            virtual ~RemoteStorageDeviceManager() {
+                serviceClose(std::addressof(m_service));
+            }
+        public:
+            Result IsInserted(ams::sf::Out<bool> out) {
+                u8 v = 0;
+                R_TRY(serviceDispatchOut(std::addressof(m_service), 0, v));
+                out.SetValue(v & 1);
+                R_SUCCEED();
+            }
+
+            Result IsHandleValid(ams::sf::Out<bool> out, u32 handle) {
+                u8 v = 0;
+                R_TRY(serviceDispatchInOut(std::addressof(m_service), 1, handle, v));
+                out.SetValue(v & 1);
+                R_SUCCEED();
+            }
+
+            Result OpenOperator(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceOperator>> out) {
+                ::Service s;
+                R_TRY(serviceDispatch(std::addressof(m_service), 10,
+                    .out_num_objects = 1,
+                    .out_objects     = std::addressof(s),
+                ));
+                out.SetValue(ams::sf::CreateSharedObjectEmplaced<fssrv::sf::IStorageDeviceOperator, RemoteStorageDeviceOperator>(s));
+                R_SUCCEED();
+            }
+
+            Result OpenDetectionEvent(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>>) { R_THROW(fs::ResultUnsupportedOperation()); }
+            Result OpenEventNotifier3(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>>) { R_THROW(fs::ResultUnsupportedOperation()); }
+            Result OpenDevice(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDevice>>, u64) { R_THROW(fs::ResultUnsupportedOperation()); }
+            Result OpenStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>>, u64) { R_THROW(fs::ResultUnsupportedOperation()); }
+            Result Invalidate() { R_THROW(fs::ResultUnsupportedOperation()); }
+    };
+    static_assert(fssrv::sf::IsIStorageDeviceManager<RemoteStorageDeviceManager>);
+
     class RemoteDeviceOperator {
         private:
             ::FsDeviceOperator m_operator;
@@ -98,8 +170,13 @@ namespace ams::fs::impl {
             }
 
             Result OpenStorageDeviceManager(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceManager>> out, u8 type) {
-                AMS_UNUSED(out, type);
-                AMS_ABORT("TODO");
+                ::Service s;
+                R_TRY(serviceDispatchIn(std::addressof(m_operator.s), 800, type,
+                    .out_num_objects = 1,
+                    .out_objects     = std::addressof(s),
+                ));
+                out.SetValue(ams::sf::CreateSharedObjectEmplaced<fssrv::sf::IStorageDeviceManager, RemoteStorageDeviceManager>(s));
+                R_SUCCEED();
             }
     };
     static_assert(fssrv::sf::IsIDeviceOperator<RemoteDeviceOperator>);
