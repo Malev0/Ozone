@@ -62,7 +62,7 @@ namespace ams::bpmpmr {
     AMS_SF_METHOD_INFO(C, H,  7, Result, SetClockRate,               (u32 hz),                                                                                               (hz))                      \
     AMS_SF_METHOD_INFO(C, H,  8, Result, GetClockRate,               (ams::sf::Out<u32> out),                                                                                (out))                     \
     AMS_SF_METHOD_INFO(C, H,  9, Result, SetMinimumVoltageClockRate, (u32 hz),                                                                                               (hz))                      \
-    AMS_SF_METHOD_INFO(C, H, 10, Result, GetPossibleClockRates,      (ams::sf::Out<s32> out_type, ams::sf::Out<s32> out_count, const ams::sf::OutMapAliasArray<u32> &rates, s32 max_count), (out_type, out_count, rates, max_count)) \
+    AMS_SF_METHOD_INFO(C, H, 10, Result, GetPossibleClockRates,      (ams::sf::Out<s32> out_type, ams::sf::Out<s32> out_count, const ams::sf::OutAutoSelectArray<u32> &rates, s32 max_count), (out_type, out_count, rates, max_count)) \
     AMS_SF_METHOD_INFO(C, H, 11, Result, GetDvfsTable,               (ams::sf::Out<s32> out_count, const ams::sf::OutAutoSelectArray<u32> &rates, const ams::sf::OutAutoSelectArray<s32> &voltages, s32 max_count), (out_count, rates, voltages, max_count)) \
     AMS_SF_METHOD_INFO(C, H, 12, Result, IsParentClock,              (ams::sf::Out<bool> out, u32 device_code),                                                              (out, device_code))        \
     AMS_SF_METHOD_INFO(C, H, 13, Result, SetParentClock,             (u32 device_code),                                                                                      (device_code))             \
@@ -75,7 +75,7 @@ AMS_SF_DEFINE_INTERFACE(ams::bpmpmr::impl, IClkrstSession, AMS_BPMPMR_I_CLKRST_S
     AMS_SF_METHOD_INFO(C, H,  0, Result, OpenSession,                    (ams::sf::Out<ams::sf::SharedPointer<ams::bpmpmr::impl::IClkrstSession>> out, u32 device_code, u32 unk), (out, device_code, unk)) \
     AMS_SF_METHOD_INFO(C, H,  1, Result, GetTemperatureThresholds,       (ams::sf::Out<s32> out_count, const ams::sf::OutMapAliasArray<u64> &thresholds, s32 max_count),     (out_count, thresholds, max_count)) \
     AMS_SF_METHOD_INFO(C, H,  2, Result, NotifyTemperature,              (float temperature),                                                                                (temperature))             \
-    AMS_SF_METHOD_INFO(C, H,  3, Result, GetClkrstStateTable,            (ams::sf::Out<s32> out_count, const ams::sf::OutMapAliasArray<ams::bpmpmr::ClkrstStateEntry> &table, s32 max_count), (out_count, table, max_count)) \
+    AMS_SF_METHOD_INFO(C, H,  3, Result, GetClkrstStateTable,            (ams::sf::Out<s32> out_count, const ams::sf::OutAutoSelectArray<ams::bpmpmr::ClkrstStateEntry> &table, s32 max_count), (out_count, table, max_count)) \
     AMS_SF_METHOD_INFO(C, H,  4, Result, GetClkrstStateTableUpdateEvent, (ams::sf::OutCopyHandle out),                                                                       (out))                     \
     AMS_SF_METHOD_INFO(C, H,  5, Result, GetClkrstStateTableCount,       (ams::sf::Out<s32> out),                                                                            (out))                     \
     AMS_SF_METHOD_INFO(C, H,  6, Result, PrintClockTree,                 (),                                                                                                 ())                        \
@@ -92,7 +92,8 @@ AMS_SF_DEFINE_INTERFACE(ams::bpmpmr::impl, II2cInterface, AMS_BPMPMR_I_I2C_INTER
 
 /* bpmpmr:m (ptm.prod). Command 1 is called with (7, a per-rate table value or 0x585548, the rate  */
 /* scaled down) when ptm changes a clock rate (it special-cases 3.2 GHz); the reply is only checked */
-/* for success. What the BPMP does with it is not known yet.                                       */
+/* for success. The scaled rate is the memory bandwidth in kB/s: the memory clock               */
+/* in kHz times 32 (68256000 for 2133 MHz), which the BPMP presumably turns into that clock.         */
 #define AMS_BPMPMR_I_PTM_INTERFACE_INFO(C, H)                                                                                                                                                            \
     AMS_SF_METHOD_INFO(C, H,  1, Result, Unknown1,                       (u32 module, u32 value, u32 scaled_rate),                                                           (module, value, scaled_rate))
 
@@ -128,7 +129,7 @@ namespace ams::bpmpmr {
             Result SetClockRate(u32 hz);
             Result GetClockRate(sf::Out<u32> out);
             Result SetMinimumVoltageClockRate(u32 hz);
-            Result GetPossibleClockRates(sf::Out<s32> out_type, sf::Out<s32> out_count, const sf::OutMapAliasArray<u32> &rates, s32 max_count);
+            Result GetPossibleClockRates(sf::Out<s32> out_type, sf::Out<s32> out_count, const sf::OutAutoSelectArray<u32> &rates, s32 max_count);
             Result GetDvfsTable(sf::Out<s32> out_count, const sf::OutAutoSelectArray<u32> &rates, const sf::OutAutoSelectArray<s32> &voltages, s32 max_count);
             Result IsParentClock(sf::Out<bool> out, u32 device_code);
             Result SetParentClock(u32 device_code);
@@ -142,7 +143,7 @@ namespace ams::bpmpmr {
             Result OpenSession(sf::Out<sf::SharedPointer<impl::IClkrstSession>> out, u32 device_code, u32 unk);
             Result GetTemperatureThresholds(sf::Out<s32> out_count, const sf::OutMapAliasArray<u64> &thresholds, s32 max_count);
             Result NotifyTemperature(float temperature);
-            Result GetClkrstStateTable(sf::Out<s32> out_count, const sf::OutMapAliasArray<ClkrstStateEntry> &table, s32 max_count);
+            Result GetClkrstStateTable(sf::Out<s32> out_count, const sf::OutAutoSelectArray<ClkrstStateEntry> &table, s32 max_count);
             Result GetClkrstStateTableUpdateEvent(sf::OutCopyHandle out);
             Result GetClkrstStateTableCount(sf::Out<s32> out);
             Result PrintClockTree();
