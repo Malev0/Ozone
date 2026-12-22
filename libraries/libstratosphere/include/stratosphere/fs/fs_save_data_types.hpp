@@ -141,7 +141,7 @@ namespace ams::fs {
     static_assert(sizeof(SaveDataAttribute) == 0x40);
 
     /* CreateSaveDataFileSystemWithCreationInfo2 (fsp-srv 37, 14.0.0+). Layout from how the Switch 2 */
-    /* es fills it for its system saves; the fields after is_pseudo are not known yet.               */
+    /* es fills it for its system saves; the fields after is_pseudo are as libnx has them.           */
     struct SaveDataCreationInfo2 : public ams::sf::LargeData {
         u32 version;                  /* 0x00010000 */
         u8 reserved_04[4];
@@ -153,13 +153,21 @@ namespace ams::fs {
         u32 flags;                    /* 0x68 */
         SaveDataSpaceId space_id;     /* 0x6C */
         bool is_pseudo;               /* 0x6D */
-        u8 reserved_6e[0x200 - 0x6E];
+        u8 reserved_6e[2];
+        bool is_hash_salt_enabled;    /* 0x70 */
+        u8 reserved_71[3];
+        u8 hash_salt[0x20];           /* 0x74 */
+        SaveDataMetaType meta_type;   /* 0x94 */
+        u8 reserved_95[3];
+        u32 meta_size;                /* 0x98 */
+        u8 reserved_9c[0x200 - 0x9C];
     };
     static_assert(util::is_pod<SaveDataCreationInfo2>::value);
     static_assert(sizeof(SaveDataCreationInfo2) == 0x200);
     static_assert(offsetof(SaveDataCreationInfo2, attribute) == 0x08);
     static_assert(offsetof(SaveDataCreationInfo2, size) == 0x48);
     static_assert(offsetof(SaveDataCreationInfo2, space_id) == 0x6C);
+    static_assert(offsetof(SaveDataCreationInfo2, meta_size) == 0x98);
     static_assert(std::is_trivially_destructible<SaveDataAttribute>::value);
 
     constexpr inline bool operator<(const SaveDataAttribute &lhs, const SaveDataAttribute &rhs) {

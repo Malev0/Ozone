@@ -220,7 +220,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystem(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info) {
-        R_RETURN(NotImplementedForEmulator("CreateSaveDataFileSystem"));
+        R_RETURN(emu::CreateSaveData(attribute, creation_info, meta_info));
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystemBySystemSaveDataId(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info) {
@@ -239,7 +239,8 @@ namespace ams::fssrv {
             .pseudo       = creation_info.is_pseudo,
             .reserved     = {},
         };
-        R_RETURN(emu::CreateSaveData(creation_info.attribute, info));
+        const fs::SaveDataMetaInfo meta_info = { .size = creation_info.meta_size, .type = creation_info.meta_type, .reserved = {} };
+        R_RETURN(emu::CreateSaveData(creation_info.attribute, info, meta_info));
     }
 
     Result FileSystemProxyImpl::RegisterSaveDataFileSystemAtomicDeletion(const ams::sf::InBuffer &save_data_ids) {
@@ -309,7 +310,9 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystemWithHashSalt(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info, const fs::HashSalt &salt) {
-        R_RETURN(NotImplementedForEmulator("CreateSaveDataFileSystemWithHashSalt"));
+        /* Directory saves have no hashes to salt. */
+        AMS_UNUSED(salt);
+        R_RETURN(emu::CreateSaveData(attribute, creation_info, meta_info));
     }
 
     Result FileSystemProxyImpl::OpenHostFileSystemWithOption(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 _option) {
@@ -370,7 +373,12 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenSaveDataFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
-        R_RETURN(NotImplementedForEmulator("OpenSaveDataFileSystem"));
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenSaveData(std::addressof(fs), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenSaveDataFileSystemBySystemSaveDataId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
@@ -380,7 +388,15 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenReadOnlySaveDataFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
-        R_RETURN(NotImplementedForEmulator("OpenReadOnlySaveDataFileSystem"));
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenSaveData(std::addressof(fs), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+
+        auto read_only_fs = fs::AllocateShared<fs::ReadOnlyFileSystemShared>(std::move(fs));
+        R_UNLESS(read_only_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        R_RETURN(WrapFileSystem(out, std::move(read_only_fs)));
     }
 
     Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(const ams::sf::OutBuffer &buffer, u8 space_id, u64 save_data_id) {
@@ -425,6 +441,75 @@ namespace ams::fssrv {
     Result FileSystemProxyImpl::WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer) {
         R_UNLESS(buffer.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
         R_RETURN(emu::WriteSaveDataExtraData(static_cast<fs::SaveDataSpaceId>(space_id), save_data_id, *reinterpret_cast<const fs::SaveDataExtraData *>(buffer.GetPointer())));
+    }
+
+    Result FileSystemProxyImpl::ResolveSaveDataAttribute(fs::SaveDataAttribute *out, const fs::SaveDataAttribute &attribute) {
+        *out = attribute;
+        if (attribute.program_id.value == 0 && attribute.type != fs::SaveDataType::System && attribute.type != fs::SaveDataType::SystemBcat) {
+            ncm::StorageId storage_id;
+            R_TRY(GetCallerProgram(std::addressof(out->program_id), std::addressof(storage_id), m_process_id));
+        }
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::WriteSaveDataFileSystemExtraDataWithMask(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
+        R_UNLESS(buffer.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+        R_UNLESS(mask.GetSize()   == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+
+        fs::SaveDataExtraData extra;
+        R_TRY(emu::ReadSaveDataExtraData(std::addressof(extra), static_cast<fs::SaveDataSpaceId>(space_id), save_data_id));
+
+        auto *dst = reinterpret_cast<u8 *>(std::addressof(extra));
+        for (size_t i = 0; i < sizeof(extra); ++i) {
+            dst[i] = (dst[i] & ~mask.GetPointer()[i]) | (buffer.GetPointer()[i] & mask.GetPointer()[i]);
+        }
+        R_RETURN(emu::WriteSaveDataExtraData(static_cast<fs::SaveDataSpaceId>(space_id), save_data_id, extra));
+    }
+
+    Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraDataBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute) {
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        fs::SaveDataId save_data_id;
+        R_TRY(emu::GetSaveDataId(std::addressof(save_data_id), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+        R_RETURN(this->ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(buffer, space_id, save_data_id));
+    }
+
+    Result FileSystemProxyImpl::WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const fs::SaveDataAttribute &attribute, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        fs::SaveDataId save_data_id;
+        R_TRY(emu::GetSaveDataId(std::addressof(save_data_id), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+        R_RETURN(this->WriteSaveDataFileSystemExtraDataWithMask(save_data_id, space_id, buffer, mask));
+    }
+
+    Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute, const ams::sf::InBuffer &mask) {
+        R_UNLESS(mask.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+        R_TRY(this->ReadSaveDataFileSystemExtraDataBySaveDataAttribute(buffer, space_id, attribute));
+
+        for (size_t i = 0; i < sizeof(fs::SaveDataExtraData); ++i) {
+            buffer.GetPointer()[i] &= mask.GetPointer()[i];
+        }
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::OpenSaveDataMetaFile(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFile>> out, u8 space_id, const fs::SaveDataAttribute &attribute, u32 type) {
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenSaveDataMetaDirectory(std::addressof(fs), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+
+        auto directory = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IFileSystem, impl::FileSystemInterfaceAdapter>(std::move(fs), fs::PathFlags{}, false);
+        R_UNLESS(directory != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+
+        fssrv::sf::Path path;
+        util::TSNPrintf(path.str, sizeof(path.str), "/%08x.meta", type);
+        R_TRY_CATCH(directory->OpenFile(out, path, fs::OpenMode_ReadWrite)) {
+            R_CONVERT(fs::ResultPathNotFound, fs::ResultTargetNotFound())
+        } R_END_TRY_CATCH;
+        R_SUCCEED();
     }
 
     /* ... */

@@ -39,6 +39,9 @@ namespace ams::fssrv {
             std::shared_ptr<NcaFileSystemService> m_nca_service;
             std::shared_ptr<SaveDataFileSystemService> m_save_data_service;
             u64 m_process_id;
+        private:
+            /* Save data commands take program id 0 for the caller's own saves. */
+            Result ResolveSaveDataAttribute(fs::SaveDataAttribute *out, const fs::SaveDataAttribute &attribute);
         public:
             FileSystemProxyImpl();
             ~FileSystemProxyImpl();
@@ -84,6 +87,11 @@ namespace ams::fssrv {
             Result FindSaveDataWithFilter(ams::sf::Out<s64> out_count, const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataFilter &filter);
             Result ReadSaveDataFileSystemExtraData(const ams::sf::OutBuffer &buffer, u64 save_data_id);
             Result WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer);
+            Result WriteSaveDataFileSystemExtraDataWithMask(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask);
+            Result ReadSaveDataFileSystemExtraDataBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute);
+            Result WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const fs::SaveDataAttribute &attribute, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask);
+            Result ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute, const ams::sf::InBuffer &mask);
+            Result OpenSaveDataMetaFile(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFile>> out, u8 space_id, const fs::SaveDataAttribute &attribute, u32 type);
             /* ... */
             Result OpenImageDirectoryFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u32 id);
             /* ... */

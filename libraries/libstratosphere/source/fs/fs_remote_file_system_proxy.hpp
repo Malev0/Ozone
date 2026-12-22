@@ -242,6 +242,31 @@ namespace ams::fs {
                 R_RETURN(fsReadSaveDataFileSystemExtraData(buffer.GetPointer(), buffer.GetSize(), save_data_id));
             }
 
+            Result WriteSaveDataFileSystemExtraDataWithMask(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
+                AMS_UNUSED(save_data_id, space_id, buffer, mask);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ReadSaveDataFileSystemExtraDataBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute) {
+                AMS_UNUSED(buffer, space_id, attribute);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const fs::SaveDataAttribute &attribute, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
+                AMS_UNUSED(attribute, space_id, buffer, mask);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute, const ams::sf::InBuffer &mask) {
+                AMS_UNUSED(buffer, space_id, attribute, mask);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result OpenSaveDataMetaFile(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFile>> out, u8 space_id, const fs::SaveDataAttribute &attribute, u32 type) {
+                AMS_UNUSED(out, space_id, attribute, type);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
             Result WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer) {
                 R_RETURN(fsWriteSaveDataFileSystemExtraData(buffer.GetPointer(), buffer.GetSize(), static_cast<::FsSaveDataSpaceId>(space_id), save_data_id));
             }
