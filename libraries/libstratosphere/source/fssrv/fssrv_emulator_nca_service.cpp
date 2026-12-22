@@ -17,6 +17,7 @@
 #include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
 #include <stratosphere/fssrv/impl/fssrv_external_key_manager.hpp>
 #include "fssrv_emulator_nca_service.hpp"
+#include "fssrv_emulator_game_card.hpp"
 #include "impl/fssrv_allocator_for_service_framework.hpp"
 
 namespace ams::fssrv::emu {
@@ -126,7 +127,114 @@ namespace ams::fssrv::emu {
             return false;
         }
 
+        /* [STOCK] Paths of a game card partition: "@Gc", U, N, S or L, and the handle as 8 hex */
+        /* digits, as the fs client library names its mounts.                                   */
+        bool ParseGameCardPath(u32 *out_handle, fs::GameCardPartition *out_partition, const char **out_sub_path, const char *path) {
+            if (std::strncmp(path, "@Gc", 3) != 0) {
+                return false;
+            }
+
+            switch (path[3]) {
+                case 'U': *out_partition = fs::GameCardPartition::Update; break;
+                case 'N': *out_partition = fs::GameCardPartition::Normal; break;
+                case 'S': *out_partition = fs::GameCardPartition::Secure; break;
+                case 'L': *out_partition = fs::GameCardPartition::Logo;   break;
+                default: return false;
+            }
+
+            u32 handle = 0;
+            for (size_t i = 4; i < 12; ++i) {
+                const char c = path[i];
+                u32 digit;
+                if ('0' <= c && c <= '9') {
+                    digit = c - '0';
+                } else if ('a' <= c && c <= 'f') {
+                    digit = c - 'a' + 10;
+                } else if ('A' <= c && c <= 'F') {
+                    digit = c - 'A' + 10;
+                } else {
+                    return false;
+                }
+                handle = (handle << 4) | digit;
+            }
+            if (path[12] != ':') {
+                return false;
+            }
+
+            const char *sub = path + 13;
+            while (sub[0] == '/' && sub[1] == '/') {
+                ++sub;
+            }
+            *out_handle   = handle;
+            *out_sub_path = sub;
+            return true;
+        }
+
+        /* [NOT STOCK] A file of a card partition for the NCA drivers. FS has its own way to one. */
+        Result OpenGameCardContentFile(std::unique_ptr<fs::fsa::IFile> *out, u32 handle, fs::GameCardPartition partition, const char *sub_path) {
+            std::shared_ptr<fs::fsa::IFileSystem> root;
+            R_TRY(OpenGameCardSlotFileSystemForPath(std::addressof(root), handle, static_cast<u32>(partition)));
+
+            fs::Path fs_path;
+            R_TRY(fs_path.InitializeWithNormalization(sub_path));
+
+            /* The file refers to its file system, so it is returned in an owner of both. */
+            class OwningFile final : public fs::fsa::IFile, public fs::impl::Newable {
+                private:
+                    std::shared_ptr<fs::fsa::IFileSystem> m_fs;
+                    std::unique_ptr<fs::fsa::IFile> m_file;
+                public:
+                    OwningFile(std::shared_ptr<fs::fsa::IFileSystem> fs, std::unique_ptr<fs::fsa::IFile> file) : m_fs(std::move(fs)), m_file(std::move(file)) { /* ... */ }
+                private:
+                    virtual Result DoRead(size_t *out_size, s64 offset, void *buffer, size_t size, const fs::ReadOption &option) override {
+                        R_RETURN(m_file->Read(out_size, offset, buffer, size, option));
+                    }
+
+                    virtual Result DoGetSize(s64 *out_size) override {
+                        R_RETURN(m_file->GetSize(out_size));
+                    }
+
+                    virtual Result DoFlush() override {
+                        R_SUCCEED();
+                    }
+
+                    virtual Result DoWrite(s64 offset, const void *buffer, size_t size, const fs::WriteOption &option) override {
+                        R_RETURN(m_file->Write(offset, buffer, size, option));
+                    }
+
+                    virtual Result DoSetSize(s64 size) override {
+                        R_RETURN(m_file->SetSize(size));
+                    }
+
+                    virtual Result DoOperateRange(void *dst, size_t dst_size, fs::OperationId op_id, s64 offset, s64 size, const void *src, size_t src_size) override {
+                        R_RETURN(m_file->OperateRange(dst, dst_size, op_id, offset, size, src, src_size));
+                    }
+                public:
+                    virtual ams::sf::cmif::DomainObjectId GetDomainObjectId() const override {
+                        return ams::sf::cmif::InvalidDomainObjectId;
+                    }
+            };
+
+            std::unique_ptr<fs::fsa::IFile> file;
+            R_TRY(root->OpenFile(std::addressof(file), fs_path, fs::OpenMode_Read));
+
+            auto owner = std::make_unique<OwningFile>(std::move(root), std::move(file));
+            R_UNLESS(owner != nullptr, fs::ResultAllocationMemoryFailedInNcaFileSystemServiceImplA());
+            *out = std::move(owner);
+            R_SUCCEED();
+        }
+
         Result OpenContentFile(std::unique_ptr<fs::fsa::IFile> *out, const char *path) {
+            /* [STOCK] Game card paths lead into the card's partitions. */
+            {
+                u32 handle;
+                fs::GameCardPartition partition;
+                const char *sub_path;
+                if (ParseGameCardPath(std::addressof(handle), std::addressof(partition), std::addressof(sub_path), path)) {
+                    R_RETURN(OpenGameCardContentFile(out, handle, partition, sub_path));
+                }
+            }
+
             fs::ContentStorageId id;
             const char *sub_path;
             R_UNLESS(ParseContentPath(std::addressof(id), std::addressof(sub_path), path), fs::ResultPathNotFound());
@@ -150,6 +258,9 @@ namespace ams::fssrv::emu {
 
             std::shared_ptr<fssystem::NcaReader> reader;
             R_TRY(util::GetReference(g_storage_on_nca_creator).CreateNcaReader(std::addressof(reader), std::move(storage)));
+
+            /* [STOCK] A game card's NCAs have distribution type 1 and are opened like downloaded ones. */
+            /* [NOT STOCK] The type is not checked against where the NCA is.                            */
 
             /* Titles with rights use the key registered for their rights id (from the ticket). */
             fs::RightsId rights_id;
@@ -256,6 +367,14 @@ namespace ams::fssrv::emu {
     bool IsContentPath(const char *path) {
         fs::ContentStorageId id;
         const char *sub;
+
+        /* [STOCK] Content of an inserted game card has "@Gc" paths. */
+        u32 handle;
+        fs::GameCardPartition partition;
+        if (ParseGameCardPath(std::addressof(handle), std::addressof(partition), std::addressof(sub), path)) {
+            return true;
+        }
+
         return ParseContentPath(std::addressof(id), std::addressof(sub), path);
     }
 

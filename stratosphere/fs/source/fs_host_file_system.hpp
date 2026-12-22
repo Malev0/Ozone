@@ -44,6 +44,9 @@ namespace ams::fs::emu {
             virtual Result DoCleanDirectoryRecursively(const fs::Path &path) override;
     };
 
+    /* [NOT STOCK] A read-only file over one host file, such as the game card image. */
+    Result OpenHostFile(std::unique_ptr<fs::fsa::IFile> *out, const char *host_path);
+
     /* Logs a line to the kernel debug log / QEMU console. */
     void Log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 

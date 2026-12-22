@@ -21,6 +21,7 @@
 #include "fssrv_emulator_save_data.hpp"
 #include "fssrv_emulator_device_operator.hpp"
 #include "fssrv_emulator_event_notifier.hpp"
+#include "fssrv_emulator_game_card.hpp"
 #include "fssrv_emulator_nca_service.hpp"
 
 namespace ams::fssrv {
@@ -281,11 +282,18 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenGameCardStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, u32 handle, u32 partition) {
-        R_RETURN(NotImplementedForEmulator("OpenGameCardStorage"));
+        /* [STOCK] A raw area of the card (0 normal, 1 secure). [NOT STOCK] No access control. */
+        std::shared_ptr<fs::IStorage> storage;
+        R_TRY(emu::OpenGameCardSlotStorage(std::addressof(storage), handle, partition));
+        R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
     Result FileSystemProxyImpl::OpenGameCardFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u32 handle, u32 partition) {
-        R_RETURN(NotImplementedForEmulator("OpenGameCardFileSystem"));
+        /* [STOCK] A partition of the card (0 update, 1 normal, 2 secure, 3 logo). [NOT STOCK] No */
+        /* access control.                                                                         */
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenGameCardSlotFileSystem(std::addressof(fs), handle, partition));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::ExtendSaveDataFileSystem(u8 space_id, u64 save_data_id, s64 available_size, s64 journal_size) {
