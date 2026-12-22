@@ -344,6 +344,18 @@ namespace ams::kern::svc {
                         *out = io_region->GetHint();
                     }
                     break;
+                case ams::svc::InfoType_Unknown35:
+                    {
+                        /* Verify the input handle is invalid. */
+                        R_UNLESS(handle == ams::svc::InvalidHandle, svc::ResultInvalidHandle());
+
+                        /* Verify the sub-type is valid. */
+                        R_UNLESS(info_subtype == 0, svc::ResultInvalidCombination());
+
+                        /* gsv1 reads this as a size, and treats zero as absent. A retail console returns zero. */
+                        *out = 0;
+                    }
+                    break;
                 case ams::svc::InfoType_TransferMemoryHint:
                     {
                         /* Verify the sub-type is valid. */
