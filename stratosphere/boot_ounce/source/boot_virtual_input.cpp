@@ -32,6 +32,10 @@ namespace ams::boot::virtual_input {
         constexpr s32 TouchWidth  = 1280;
         constexpr s32 TouchHeight = 720;
 
+        /* HidDeviceType of the Joy-Con 2. Only the right one has the C button. */
+        constexpr u8 DeviceType_OunceJoyRight = 33;
+        constexpr u8 DeviceType_OunceJoyLeft  = 34;
+
         struct HostState {
             u32 magic;
             s32 touch_count;    /* 0 or 1. */
@@ -39,8 +43,9 @@ namespace ams::boot::virtual_input {
             s32 stick[2][2];    /* Left x and y, right x and y. */
             s32 touch[2];
             u32 rail;           /* Attached to the console: bit 0 left, bit 1 right. */
+            u32 buttons_high[2];
         };
-        static_assert(sizeof(HostState) == 0x2C);
+        static_assert(sizeof(HostState) == 0x34);
 
         alignas(os::MemoryPageSize) constinit u8 g_work_buffer[0x4000];
 
@@ -62,7 +67,7 @@ namespace ams::boot::virtual_input {
         Result AttachPad(HiddbgHdlsHandle *out, int side, bool rail) {
             /* A detached controller stays connected over Bluetooth. */
             HiddbgHdlsDeviceInfo info = {};
-            info.deviceType         = (side == 0) ? HidDeviceType_JoyLeft2 : HidDeviceType_JoyRight1;
+            info.deviceType         = (side == 0) ? DeviceType_OunceJoyLeft : DeviceType_OunceJoyRight;
             info.npadInterfaceType  = rail ? HidNpadInterfaceType_Rail : HidNpadInterfaceType_Bluetooth;
             info.singleColorBody    = (side == 0) ? 0x42BDEAFF : 0xF58328FF;
             info.singleColorButtons = 0x101010FF;
@@ -92,7 +97,7 @@ namespace ams::boot::virtual_input {
             HiddbgHdlsState state = {};
             state.battery_level = 4;
             state.flags         = 1;
-            state.buttons       = host_state.buttons[side];
+            state.buttons       = host_state.buttons[side] | (static_cast<u64>(host_state.buttons_high[side]) << 32);
 
             auto &stick = (side == 0) ? state.analog_stick_l : state.analog_stick_r;
             stick.x = host_state.stick[side][0];
@@ -139,7 +144,7 @@ namespace ams::boot::virtual_input {
                     if (moved) {
                         Report(rail ? "attach to console" : "detach from console", MovePad(std::addressof(handles[side]), side, rail));
                     }
-                    if (moved || state.buttons[side] != last.buttons[side] || std::memcmp(state.stick[side], last.stick[side], sizeof(state.stick[side])) != 0) {
+                    if (moved || state.buttons[side] != last.buttons[side] || state.buttons_high[side] != last.buttons_high[side] || std::memcmp(state.stick[side], last.stick[side], sizeof(state.stick[side])) != 0) {
                         Report(side == 0 ? "left" : "right", SetPad(handles[side], state, side));
                     }
                 }
