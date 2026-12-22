@@ -51,6 +51,7 @@ namespace ams::fs::emu {
             virtual Result DoCleanDirectoryRecursively(const fs::Path &path) override;
             virtual Result DoGetFreeSpaceSize(s64 *out, const fs::Path &path) override;
             virtual Result DoGetTotalSpaceSize(s64 *out, const fs::Path &path) override;
+            virtual Result DoGetFileTimeStampRaw(fs::FileTimeStampRaw *out, const fs::Path &path) override;
     };
 
     /* [NOT STOCK] A read-only file over one host file, such as the game card image. */
