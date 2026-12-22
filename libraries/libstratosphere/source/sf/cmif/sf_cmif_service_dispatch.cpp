@@ -15,6 +15,14 @@
  */
 #include <stratosphere.hpp>
 
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+namespace ams::sf::impl {
+
+    constinit ErrorReplyHook g_error_reply_hook = nullptr;
+
+}
+#endif
+
 namespace ams::sf::cmif {
 
     namespace {
