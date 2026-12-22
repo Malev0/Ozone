@@ -193,17 +193,44 @@ namespace ams::bpmpmr {
             ResetPortOp_DisablePower  = 6,
         };
 
-        void NotifyResetPort(u32 device_code, ResetPortOp op) {
+        /* 0 if the port is not mapped. The caller holds g_lock. */
+        uintptr_t GetResetPort() {
             static constinit uintptr_t s_port = 0;
-            std::scoped_lock lk(g_lock);
             if (s_port == 0) {
                 s_port = dd::QueryIoMapping(ResetPortPhysicalAddress, 0x1000);
-                if (s_port == 0) {
-                    return;
-                }
             }
-            *reinterpret_cast<volatile u32 *>(s_port + 0x0) = device_code;
-            *reinterpret_cast<volatile u32 *>(s_port + 0x4) = op;
+            return s_port;
+        }
+
+        void NotifyResetPort(u32 device_code, ResetPortOp op) {
+            std::scoped_lock lk(g_lock);
+            if (const uintptr_t port = GetResetPort(); port != 0) {
+                *reinterpret_cast<volatile u32 *>(port + 0x0) = device_code;
+                *reinterpret_cast<volatile u32 *>(port + 0x4) = op;
+            }
+        }
+
+        /* The memory (EMC) clock. Its rate is in Switch 1 terms, half the data rate per pin: the */
+        /* retail range ends at 3750 MHz, LPDDR5X-7500. No conversion is needed for the cap.    */
+        constexpr u32 EmcDeviceCode           = 0x40000039;
+        constexpr u32 ResetPortDramMaxMhz     = 0x8;
+        constexpr u32 DefaultDramMaxClockRate = 3'750'000'000;
+
+        /* The chosen DRAM's rated maximum, which the emulator reports through the port. */
+        u32 GetDramMaximumClockRate() {
+            std::scoped_lock lk(g_lock);
+            const uintptr_t port = GetResetPort();
+            const u32 mhz = port != 0 ? *reinterpret_cast<volatile u32 *>(port + ResetPortDramMaxMhz) : 0;
+            return mhz != 0 ? mhz * 1'000'000u : DefaultDramMaxClockRate;
+        }
+
+        /* What the memory clock is set to for a request. pcv asks for ~0 to get the maximum,  */
+        /* which stays the retail one; only a rate asked for by value goes above it (an         */
+        /* overclock, which a console does not have), and never above the DRAM's rating.        */
+        u32 RoundMemoryClockRate(u32 hz, const DeviceInfo &info) {
+            const u32 cap   = GetDramMaximumClockRate();
+            const u32 limit = hz == std::numeric_limits<u32>::max() ? std::min(info.maximum_clock_rate, cap) : cap;
+            return std::clamp(hz, info.minimum_clock_rate, limit);
         }
 
     }
@@ -230,7 +257,12 @@ namespace ams::bpmpmr {
         /* The hardware picks the nearest rate its dividers allow; only the range is known here. */
         const auto *info = FindDeviceInfo(m_device_code);
         const bool has_range = info != nullptr && info->maximum_clock_rate != 0;
-        GetState(m_device_code).clock_rate = std::clamp(hz, has_range ? info->minimum_clock_rate : MinimumClockRate, has_range ? info->maximum_clock_rate : MaximumClockRate);
+        const u32 rate = m_device_code == EmcDeviceCode ? RoundMemoryClockRate(hz, *info)
+                                                        : std::clamp(hz, has_range ? info->minimum_clock_rate : MinimumClockRate, has_range ? info->maximum_clock_rate : MaximumClockRate);
+        if (m_device_code == EmcDeviceCode) {
+            Log("[clkrst] %08x clock rate set to %u\n", m_device_code, rate);
+        }
+        GetState(m_device_code).clock_rate = rate;
         SignalStateChanged();
         R_SUCCEED();
     }
@@ -242,7 +274,7 @@ namespace ams::bpmpmr {
 
     Result ClkrstSession::SetMinimumVoltageClockRate(u32 hz) {
         Log("[clkrst] %08x SetMinimumVoltageClockRate(%u)\n", m_device_code, hz);
-        GetState(m_device_code).minimum_voltage_clock_rate = hz;
+        GetState(m_device_code).minimum_voltage_clock_rate = m_device_code == EmcDeviceCode ? std::min(hz, GetDramMaximumClockRate()) : hz;
         R_SUCCEED();
     }
 
@@ -253,7 +285,11 @@ namespace ams::bpmpmr {
 
         s32 count = 0;
         if (max_count > 0 && rates.GetSize() > 0) { rates[count++] = info != nullptr ? info->minimum_clock_rate : MinimumClockRate; }
-        if (max_count > 1 && rates.GetSize() > 1) { rates[count++] = info != nullptr ? info->maximum_clock_rate : MaximumClockRate; }
+        u32 maximum = info != nullptr ? info->maximum_clock_rate : MaximumClockRate;
+        if (m_device_code == EmcDeviceCode) {
+            maximum = std::min(maximum, GetDramMaximumClockRate());
+        }
+        if (max_count > 1 && rates.GetSize() > 1) { rates[count++] = maximum; }
         out_type.SetValue(ClockRateTypeRange);
         out_count.SetValue(count);
         R_SUCCEED();

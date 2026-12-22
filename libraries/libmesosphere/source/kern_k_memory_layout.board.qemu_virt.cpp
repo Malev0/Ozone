@@ -43,6 +43,8 @@ namespace ams::kern {
         void SetupDevicePhysicalMemoryRegions() {
             MESOSPHERE_INIT_ABORT_UNLESS(KMemoryLayout::GetPhysicalMemoryRegionTree().Insert(0x08000000, 0x10000,  GetMemoryRegionType(KMemoryRegionType_InterruptDistributor,  KMemoryRegionAttr_ShouldKernelMap)));
             MESOSPHERE_INIT_ABORT_UNLESS(KMemoryLayout::GetPhysicalMemoryRegionTree().Insert(0x08010000, 0x10000,  GetMemoryRegionType(KMemoryRegionType_InterruptCpuInterface, KMemoryRegionAttr_ShouldKernelMap)));
+            /* The DRAM size register (see board/qemu/virt/kern_k_system_control.cpp). */
+            MESOSPHERE_INIT_ABORT_UNLESS(KMemoryLayout::GetPhysicalMemoryRegionTree().Insert(0x02c10000, 0x1000,   GetMemoryRegionType(KMemoryRegionType_T239MemoryController,  KMemoryRegionAttr_ShouldKernelMap)));
             /* Research emulator's DMA translation unit (see board/qemu/virt/kern_k_device_page_table.hpp). */
             MESOSPHERE_INIT_ABORT_UNLESS(KMemoryLayout::GetPhysicalMemoryRegionTree().Insert(0x12000000, 0x1000,   GetMemoryRegionType(KMemoryRegionType_T239Smmu,              KMemoryRegionAttr_ShouldKernelMap)));
         }

@@ -29,8 +29,12 @@ namespace ams::kern {
     /* only has to hold the ranges the firmware declares.                               */
     constexpr inline KPhysicalAddress FirmwareCarveoutEndAddress = 0x84000000;
 
+    /* The emulator's DRAM size is chosen at each cold boot and read from the memory controller */
+    /* (KSystemControl::Init). MainMemorySize is only the fallback for a missing value. A      */
+    /* console has 12 GB; 24 GB costs 48 MB of page table heap instead of 16 MB for 8 GB.     */
     constexpr inline size_t MainMemorySize    = 8_GB;
-    constexpr inline size_t MainMemorySizeMax = 8_GB;
+    constexpr inline size_t MainMemorySizeMin = 4_GB;
+    constexpr inline size_t MainMemorySizeMax = 24_GB;
 
     constexpr inline u32 MinimumMemoryManagerAlignmentShifts[] = {
         0, 0, 0, 0
