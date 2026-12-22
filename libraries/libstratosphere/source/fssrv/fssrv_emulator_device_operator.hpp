@@ -107,6 +107,12 @@ namespace ams::fssrv::emu {
             Result GetGameCardIdSet(ams::sf::OutBuffer out, s64 size);
             Result GetGameCardErrorReportInfo(ams::sf::Out<fs::GameCardErrorReportInfo> out);
             Result GetGameCardDeviceId(ams::sf::OutBuffer out, s64 size);
+            Result SetSpeedEmulationMode(s32 mode);
+            Result GetSpeedEmulationMode(ams::sf::Out<s32> out);
+            Result SetApplicationStorageSpeed(s32 speed);
+            Result SetGameCardClockRateForSpeedEmulation(s32 clock_rate);
+            Result ClearGameCardClockRateForSpeedEmulation();
+            Result ClearDeviceSimulationEvent(u32 type);
             Result OpenStorageDeviceManager(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceManager>> out, u8 type);
     };
     static_assert(fssrv::sf::IsIDeviceOperator<DeviceOperator>);

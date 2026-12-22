@@ -60,6 +60,7 @@ namespace ams::fssrv::emu {
             GameCardDeviceOperation_GetCertificate = 5,
             GameCardDeviceOperation_GetProperties  = 7,
             GameCardDeviceOperation_GetHeaderArea  = 8,
+            GameCardDeviceOperation_SetLaunchFlag  = 0x85, /* Our name. */
         };
 
     }
@@ -91,6 +92,11 @@ namespace ams::fssrv::emu {
 
     Result StorageDeviceOperator::OperateIn(const ams::sf::InNonSecureBuffer &in, s64 offset, s64 size, u32 op) {
         AMS_UNUSED(in, offset, size);
+
+        /* [NOT STOCK] ns sets a one-byte flag (1) on the card's device just before it starts the card's game, and */
+        /* gives up on the game if that fails. What it changes in the device is unknown; a host file has no such state. */
+        R_SUCCEED_IF(this->IsGameCard() && m_is_device && op == GameCardDeviceOperation_SetLaunchFlag);
+
         R_RETURN(this->Unsupported("OperateIn", op));
     }
 
@@ -368,6 +374,36 @@ namespace ams::fssrv::emu {
     Result DeviceOperator::GetGameCardDeviceId(ams::sf::OutBuffer out, s64 size) {
         FS_DEVOP_LOG("GetGameCardDeviceId");
         ZeroBuffer(out, size);
+        R_SUCCEED();
+    }
+
+    /* [NOT STOCK] Storage speed settings only slow real devices down. They are accepted and ignored here. */
+    Result DeviceOperator::SetSpeedEmulationMode(s32 mode) {
+        AMS_UNUSED(mode);
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::GetSpeedEmulationMode(ams::sf::Out<s32> out) {
+        *out = 0;
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::SetApplicationStorageSpeed(s32 speed) {
+        AMS_UNUSED(speed);
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::SetGameCardClockRateForSpeedEmulation(s32 clock_rate) {
+        AMS_UNUSED(clock_rate);
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::ClearGameCardClockRateForSpeedEmulation() {
+        R_SUCCEED();
+    }
+
+    Result DeviceOperator::ClearDeviceSimulationEvent(u32 type) {
+        AMS_UNUSED(type);
         R_SUCCEED();
     }
 

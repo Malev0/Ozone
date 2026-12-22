@@ -242,6 +242,41 @@ namespace ams::fs {
                 R_RETURN(fsReadSaveDataFileSystemExtraData(buffer.GetPointer(), buffer.GetSize(), save_data_id));
             }
 
+            Result OpenSaveDataInfoReaderOnlyCacheStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataInfoReader>> out) {
+                AMS_UNUSED(out);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result OpenSaveDataTransferProhibiter(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataTransferProhibiter>> out, ncm::ApplicationId application_id) {
+                AMS_UNUSED(out, application_id);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result WriteSaveDataFileSystemExtraDataWithMask(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
+                AMS_UNUSED(save_data_id, space_id, buffer, mask);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ReadSaveDataFileSystemExtraDataBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute) {
+                AMS_UNUSED(buffer, space_id, attribute);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const fs::SaveDataAttribute &attribute, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
+                AMS_UNUSED(attribute, space_id, buffer, mask);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute, const ams::sf::InBuffer &mask) {
+                AMS_UNUSED(buffer, space_id, attribute, mask);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result OpenSaveDataMetaFile(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFile>> out, u8 space_id, const fs::SaveDataAttribute &attribute, u32 type) {
+                AMS_UNUSED(out, space_id, attribute, type);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
             Result WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer) {
                 R_RETURN(fsWriteSaveDataFileSystemExtraData(buffer.GetPointer(), buffer.GetSize(), static_cast<::FsSaveDataSpaceId>(space_id), save_data_id));
             }
@@ -367,6 +402,29 @@ namespace ams::fs {
                 AMS_ABORT("TODO");
             }
 
+            Result DetachSdCard() {
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ShutdownStorage() {
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result FixSaveDataCertificate(u8 space_id, const fs::SaveDataAttribute &attribute) {
+                AMS_UNUSED(space_id, attribute);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ListAccessibleSaveDataOwnerId(ams::sf::Out<s32> out_count, const ams::sf::OutArray<ncm::ApplicationId> &out_ids, s32 offset, s32 count, ncm::ApplicationId application_id) {
+                AMS_UNUSED(out_count, out_ids, offset, count, application_id);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result GetProcessEnvironmentSource(ams::sf::Out<u8> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
+                AMS_UNUSED(out, path, attr);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
             Result GetProgramId(ams::sf::Out<ncm::ProgramId> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
                 static_assert(sizeof(ncm::ProgramId) == sizeof(u64));
                 R_RETURN(fsGetProgramId(reinterpret_cast<u64 *>(out.GetPointer()), path.str, static_cast<::FsContentAttributes>(static_cast<u8>(attr))));
@@ -420,7 +478,8 @@ namespace ams::fs {
                 AMS_ABORT("TODO");
             }
 
-            Result GetSaveDataCommitId() {
+            Result GetSaveDataCommitId(ams::sf::Out<s64> out, u8 space_id, u64 save_data_id) {
+                AMS_UNUSED(out, space_id, save_data_id);
                 AMS_ABORT("TODO");
             }
 

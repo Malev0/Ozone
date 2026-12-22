@@ -18,17 +18,24 @@
 
 namespace ams::fs::emu {
 
-    /* Read-only file system over a directory on the host, reached through semihosting. */
-    /* Semihosting cannot list directories, so directory enumeration is not supported.  */
+    /* [NOT STOCK] File system over a directory on the host, reached through semihosting. */
+    /* What the host changes in it shows at the next open or listing. Only the SD card is */
+    /* writable.                                                                          */
     class HostFileSystem final : public fs::fsa::IFileSystem, public fs::impl::Newable {
         private:
             char m_root[fs::EntryNameLengthMax + 1];
+            bool m_writable;
         public:
-            explicit HostFileSystem(const char *root);
+            explicit HostFileSystem(const char *root, bool writable = false);
 
             const char *GetRoot() const { return m_root; }
         private:
             bool MakeHostPath(char *dst, size_t dst_size, const fs::Path &path) const;
+            Result MakeWritablePath(char *dst, size_t dst_size, const fs::Path &path) const;
+            Result EnsureNotFound(const fs::Path &path);
+            Result EnsureType(const fs::Path &path, fs::DirectoryEntryType wanted);
+            Result DeleteRecursively(const fs::Path &path, bool keep_root);
+            Result Rename(const fs::Path &old_path, const fs::Path &new_path, fs::DirectoryEntryType type);
         private:
             virtual Result DoCreateFile(const fs::Path &path, s64 size, int flags) override;
             virtual Result DoDeleteFile(const fs::Path &path) override;
@@ -42,6 +49,8 @@ namespace ams::fs::emu {
             virtual Result DoOpenDirectory(std::unique_ptr<fs::fsa::IDirectory> *out_dir, const fs::Path &path, fs::OpenDirectoryMode mode) override;
             virtual Result DoCommit() override;
             virtual Result DoCleanDirectoryRecursively(const fs::Path &path) override;
+            virtual Result DoGetFreeSpaceSize(s64 *out, const fs::Path &path) override;
+            virtual Result DoGetTotalSpaceSize(s64 *out, const fs::Path &path) override;
     };
 
     /* [NOT STOCK] A read-only file over one host file, such as the game card image. */

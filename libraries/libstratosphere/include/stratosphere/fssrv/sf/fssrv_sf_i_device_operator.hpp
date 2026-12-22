@@ -85,6 +85,12 @@ AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IStorageDeviceManager, AMS_FSSRV_I_STORA
     AMS_SF_METHOD_INFO(C, H, 208, Result, GetGameCardIdSet,           (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
     AMS_SF_METHOD_INFO(C, H, 217, Result, GetGameCardErrorReportInfo, (ams::sf::Out<fs::GameCardErrorReportInfo> out),                                                                (out))                              \
     AMS_SF_METHOD_INFO(C, H, 218, Result, GetGameCardDeviceId,        (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
+    AMS_SF_METHOD_INFO(C, H, 300, Result, SetSpeedEmulationMode, (s32 mode), (mode)) \
+    AMS_SF_METHOD_INFO(C, H, 301, Result, GetSpeedEmulationMode, (ams::sf::Out<s32> out), (out)) \
+    AMS_SF_METHOD_INFO(C, H, 302, Result, SetApplicationStorageSpeed, (s32 speed), (speed), hos::Version_18_0_0) \
+    AMS_SF_METHOD_INFO(C, H, 303, Result, SetGameCardClockRateForSpeedEmulation, (s32 clock_rate), (clock_rate), hos::Version_20_0_0) \
+    AMS_SF_METHOD_INFO(C, H, 304, Result, ClearGameCardClockRateForSpeedEmulation, (), (), hos::Version_20_0_0) \
+    AMS_SF_METHOD_INFO(C, H, 501, Result, ClearDeviceSimulationEvent, (u32 type), (type), hos::Version_6_0_0) \
     AMS_SF_METHOD_INFO(C, H, 800, Result, OpenStorageDeviceManager,   (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceManager>> out, u8 type),                          (out, type))
 
 AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IDeviceOperator, AMS_FSSRV_I_DEVICE_OPERATOR_INTERFACE_INFO, 0x1484E21C)

@@ -86,6 +86,70 @@ namespace ams::fssrv {
         /* (BuiltInUser, SdCard) is NCAs resolved through lr.                                              */
         Result GetCallerProgram(ncm::ProgramId *out_id, ncm::StorageId *out_storage, u64 process_id);
 
+        /* The programs of multi-program applications, as ns registers them. */
+        class ProgramIndexMap {
+            private:
+                static constexpr s32 MaxCount = 0x100;
+            private:
+                os::SdkMutex m_mutex;
+                fs::ProgramIndexMapInfo m_infos[MaxCount];
+                s32 m_count;
+            private:
+                const fs::ProgramIndexMapInfo *Find(ncm::ProgramId program_id) const {
+                    for (s32 i = 0; i < m_count; ++i) {
+                        if (m_infos[i].program_id == program_id) {
+                            return m_infos + i;
+                        }
+                    }
+                    return nullptr;
+                }
+            public:
+                constexpr ProgramIndexMap() : m_mutex(), m_infos{}, m_count(0) { /* ... */ }
+
+                Result Reset(const void *infos, size_t size, s32 count) {
+                    R_UNLESS(0 <= count && count <= MaxCount,                    fs::ResultInvalidArgument());
+                    R_UNLESS(size >= count * sizeof(fs::ProgramIndexMapInfo),    fs::ResultInvalidArgument());
+
+                    std::scoped_lock lk(m_mutex);
+                    std::memcpy(m_infos, infos, count * sizeof(fs::ProgramIndexMapInfo));
+                    m_count = count;
+                    R_SUCCEED();
+                }
+
+                Result GetProgram(ncm::ProgramId *out, ncm::ProgramId program_id, u8 index) {
+                    std::scoped_lock lk(m_mutex);
+
+                    const auto *own = this->Find(program_id);
+                    if (own == nullptr) {
+                        R_UNLESS(index == 0, fs::ResultTargetNotFound());
+                        *out = program_id;
+                        R_SUCCEED();
+                    }
+
+                    for (s32 i = 0; i < m_count; ++i) {
+                        if (m_infos[i].base_program_id == own->base_program_id && m_infos[i].program_index == index) {
+                            *out = m_infos[i].program_id;
+                            R_SUCCEED();
+                        }
+                    }
+                    R_THROW(fs::ResultTargetNotFound());
+                }
+
+                void GetIndex(u32 *out_index, u32 *out_count, ncm::ProgramId program_id) {
+                    std::scoped_lock lk(m_mutex);
+
+                    /* A program outside a multi-program application is index 0 of 1. */
+                    *out_index = 0;
+                    *out_count = 1;
+                    if (const auto *own = this->Find(program_id); own != nullptr) {
+                        *out_index = own->program_index;
+                        *out_count = std::count_if(m_infos, m_infos + m_count, [&](const auto &info) { return info.base_program_id == own->base_program_id; });
+                    }
+                }
+        };
+
+        constinit ProgramIndexMap g_program_index_map;
+
         bool IsHostBackedStorage(ncm::StorageId storage_id) {
             return storage_id == ncm::StorageId::BuiltInSystem;
         }
@@ -220,7 +284,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystem(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info) {
-        R_RETURN(NotImplementedForEmulator("CreateSaveDataFileSystem"));
+        R_RETURN(emu::CreateSaveData(attribute, creation_info, meta_info));
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystemBySystemSaveDataId(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info) {
@@ -239,7 +303,8 @@ namespace ams::fssrv {
             .pseudo       = creation_info.is_pseudo,
             .reserved     = {},
         };
-        R_RETURN(emu::CreateSaveData(creation_info.attribute, info));
+        const fs::SaveDataMetaInfo meta_info = { .size = creation_info.meta_size, .type = creation_info.meta_type, .reserved = {} };
+        R_RETURN(emu::CreateSaveData(creation_info.attribute, info, meta_info));
     }
 
     Result FileSystemProxyImpl::RegisterSaveDataFileSystemAtomicDeletion(const ams::sf::InBuffer &save_data_ids) {
@@ -300,16 +365,52 @@ namespace ams::fssrv {
         R_RETURN(emu::ExtendSaveData(static_cast<fs::SaveDataSpaceId>(space_id), save_data_id, available_size, journal_size));
     }
 
+    namespace {
+
+        /* [STOCK] The cache storage a program has with an index; only its own can be named.       */
+        /* [NOT STOCK] FS also looks on the SD card, where this FS keeps no saves.                 */
+        Result FindCacheStorage(fs::SaveDataInfo *out, u64 process_id, u16 index) {
+            ncm::ProgramId program_id;
+            ncm::StorageId storage_id;
+            R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), process_id));
+
+            fs::SaveDataFilter filter = {};
+            filter.use_program_id       = true;
+            filter.use_save_data_type   = true;
+            filter.use_index            = true;
+            filter.attribute.program_id = program_id;
+            filter.attribute.type       = fs::SaveDataType::Cache;
+            filter.attribute.index      = index;
+
+            s64 count = 0;
+            R_TRY(emu::FindSaveData(std::addressof(count), out, 1, fs::SaveDataSpaceId::User, filter, 0));
+            R_UNLESS(count > 0, fs::ResultTargetNotFound());
+            R_SUCCEED();
+        }
+
+    }
+
     Result FileSystemProxyImpl::DeleteCacheStorage(u16 index) {
-        R_RETURN(NotImplementedForEmulator("DeleteCacheStorage"));
+        fs::SaveDataInfo info;
+        R_TRY(FindCacheStorage(std::addressof(info), m_process_id, index));
+        R_RETURN(emu::DeleteSaveData(info.space_id, info.save_data_id));
     }
 
     Result FileSystemProxyImpl::GetCacheStorageSize(ams::sf::Out<s64> out_size, ams::sf::Out<s64> out_journal_size, u16 index) {
-        R_RETURN(NotImplementedForEmulator("GetCacheStorageSize"));
+        fs::SaveDataInfo info;
+        R_TRY(FindCacheStorage(std::addressof(info), m_process_id, index));
+
+        fs::SaveDataExtraData extra;
+        R_TRY(emu::ReadSaveDataExtraData(std::addressof(extra), info.space_id, info.save_data_id));
+        *out_size         = extra.available_size;
+        *out_journal_size = extra.journal_size;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::CreateSaveDataFileSystemWithHashSalt(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info, const fs::HashSalt &salt) {
-        R_RETURN(NotImplementedForEmulator("CreateSaveDataFileSystemWithHashSalt"));
+        /* Directory saves have no hashes to salt. */
+        AMS_UNUSED(salt);
+        R_RETURN(emu::CreateSaveData(attribute, creation_info, meta_info));
     }
 
     Result FileSystemProxyImpl::OpenHostFileSystemWithOption(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 _option) {
@@ -370,7 +471,12 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenSaveDataFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
-        R_RETURN(NotImplementedForEmulator("OpenSaveDataFileSystem"));
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenSaveData(std::addressof(fs), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenSaveDataFileSystemBySystemSaveDataId(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
@@ -380,7 +486,15 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenReadOnlySaveDataFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 space_id, const fs::SaveDataAttribute &attribute) {
-        R_RETURN(NotImplementedForEmulator("OpenReadOnlySaveDataFileSystem"));
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenSaveData(std::addressof(fs), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+
+        auto read_only_fs = fs::AllocateShared<fs::ReadOnlyFileSystemShared>(std::move(fs));
+        R_UNLESS(read_only_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        R_RETURN(WrapFileSystem(out, std::move(read_only_fs)));
     }
 
     Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(const ams::sf::OutBuffer &buffer, u8 space_id, u64 save_data_id) {
@@ -397,6 +511,31 @@ namespace ams::fssrv {
             R_SUCCEED();
         }
 
+    }
+
+    namespace {
+
+        /* TODO FS-REIMPL: make save data transfers honor this. None are implemented yet. */
+        class SaveDataTransferProhibiter { /* ... */ };
+        static_assert(fssrv::sf::IsISaveDataTransferProhibiter<SaveDataTransferProhibiter>);
+
+    }
+
+    Result FileSystemProxyImpl::OpenSaveDataTransferProhibiter(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataTransferProhibiter>> out, ncm::ApplicationId application_id) {
+        AMS_UNUSED(application_id);
+
+        auto object = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::ISaveDataTransferProhibiter, SaveDataTransferProhibiter>();
+        R_UNLESS(object != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+        out.SetValue(std::move(object));
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::OpenSaveDataInfoReaderOnlyCacheStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataInfoReader>> out) {
+        /* TODO FS-REIMPL: also list the cache saves on the SD card. */
+        fs::SaveDataFilter filter = {};
+        filter.use_save_data_type = true;
+        filter.attribute.type     = fs::SaveDataType::Cache;
+        R_RETURN(OpenSaveDataInfoReaderImpl(out, fs::SaveDataSpaceId::User, filter));
     }
 
     /* TODO FS-REIMPL: access control (the unfiltered readers need SaveDataManagement). */
@@ -425,6 +564,75 @@ namespace ams::fssrv {
     Result FileSystemProxyImpl::WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer) {
         R_UNLESS(buffer.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
         R_RETURN(emu::WriteSaveDataExtraData(static_cast<fs::SaveDataSpaceId>(space_id), save_data_id, *reinterpret_cast<const fs::SaveDataExtraData *>(buffer.GetPointer())));
+    }
+
+    Result FileSystemProxyImpl::ResolveSaveDataAttribute(fs::SaveDataAttribute *out, const fs::SaveDataAttribute &attribute) {
+        *out = attribute;
+        if (attribute.program_id.value == 0 && attribute.type != fs::SaveDataType::System && attribute.type != fs::SaveDataType::SystemBcat) {
+            ncm::StorageId storage_id;
+            R_TRY(GetCallerProgram(std::addressof(out->program_id), std::addressof(storage_id), m_process_id));
+        }
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::WriteSaveDataFileSystemExtraDataWithMask(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
+        R_UNLESS(buffer.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+        R_UNLESS(mask.GetSize()   == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+
+        fs::SaveDataExtraData extra;
+        R_TRY(emu::ReadSaveDataExtraData(std::addressof(extra), static_cast<fs::SaveDataSpaceId>(space_id), save_data_id));
+
+        auto *dst = reinterpret_cast<u8 *>(std::addressof(extra));
+        for (size_t i = 0; i < sizeof(extra); ++i) {
+            dst[i] = (dst[i] & ~mask.GetPointer()[i]) | (buffer.GetPointer()[i] & mask.GetPointer()[i]);
+        }
+        R_RETURN(emu::WriteSaveDataExtraData(static_cast<fs::SaveDataSpaceId>(space_id), save_data_id, extra));
+    }
+
+    Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraDataBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute) {
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        fs::SaveDataId save_data_id;
+        R_TRY(emu::GetSaveDataId(std::addressof(save_data_id), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+        R_RETURN(this->ReadSaveDataFileSystemExtraDataBySaveDataSpaceId(buffer, space_id, save_data_id));
+    }
+
+    Result FileSystemProxyImpl::WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const fs::SaveDataAttribute &attribute, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask) {
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        fs::SaveDataId save_data_id;
+        R_TRY(emu::GetSaveDataId(std::addressof(save_data_id), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+        R_RETURN(this->WriteSaveDataFileSystemExtraDataWithMask(save_data_id, space_id, buffer, mask));
+    }
+
+    Result FileSystemProxyImpl::ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute, const ams::sf::InBuffer &mask) {
+        R_UNLESS(mask.GetSize() == sizeof(fs::SaveDataExtraData), fs::ResultInvalidArgument());
+        R_TRY(this->ReadSaveDataFileSystemExtraDataBySaveDataAttribute(buffer, space_id, attribute));
+
+        for (size_t i = 0; i < sizeof(fs::SaveDataExtraData); ++i) {
+            buffer.GetPointer()[i] &= mask.GetPointer()[i];
+        }
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::OpenSaveDataMetaFile(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFile>> out, u8 space_id, const fs::SaveDataAttribute &attribute, u32 type) {
+        fs::SaveDataAttribute resolved;
+        R_TRY(this->ResolveSaveDataAttribute(std::addressof(resolved), attribute));
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenSaveDataMetaDirectory(std::addressof(fs), static_cast<fs::SaveDataSpaceId>(space_id), resolved));
+
+        auto directory = impl::FileSystemObjectFactory::CreateSharedEmplaced<fssrv::sf::IFileSystem, impl::FileSystemInterfaceAdapter>(std::move(fs), fs::PathFlags{}, false);
+        R_UNLESS(directory != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+
+        fssrv::sf::Path path;
+        util::TSNPrintf(path.str, sizeof(path.str), "/%08x.meta", type);
+        R_TRY_CATCH(directory->OpenFile(out, path, fs::OpenMode_ReadWrite)) {
+            R_CONVERT(fs::ResultPathNotFound, fs::ResultTargetNotFound())
+        } R_END_TRY_CATCH;
+        R_SUCCEED();
     }
 
     /* ... */
@@ -582,11 +790,29 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OpenDataFileSystemWithProgramIndex(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u8 index) {
-        R_RETURN(NotImplementedForEmulator("OpenDataFileSystemWithProgramIndex"));
+        ncm::ProgramId program_id;
+        ncm::StorageId storage_id;
+        R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        R_TRY(g_program_index_map.GetProgram(std::addressof(program_id), program_id, index));
+
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(emu::OpenFileSystemOfProgram(std::addressof(fs), program_id, storage_id, fs::impl::FileSystemProxyType_Rom, true));
+        R_RETURN(WrapFileSystem(out, std::move(fs)));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageWithProgramIndex(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, u8 index) {
-        R_RETURN(NotImplementedForEmulator("OpenDataStorageWithProgramIndex"));
+        ncm::ProgramId program_id;
+        ncm::StorageId storage_id;
+        R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        R_TRY(g_program_index_map.GetProgram(std::addressof(program_id), program_id, index));
+
+        if (IsHostBackedStorage(storage_id)) {
+            R_RETURN((WrapRomFs<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, program_id, storage_id)));
+        }
+
+        std::shared_ptr<fs::IStorage> storage;
+        R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, storage_id, true));
+        R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
     Result FileSystemProxyImpl::OpenDataStorageByPathObsolete(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, const fssrv::sf::FspPath &path, u32 type) {
@@ -679,6 +905,49 @@ namespace ams::fssrv {
         R_RETURN(emu::GetProgramIdByContentPath(out_program_id.GetPointer(), path.str));
     }
 
+    /* [NOT STOCK] The SD card is a host directory, there is no device to detach. */
+    Result FileSystemProxyImpl::DetachSdCard() {
+        R_SUCCEED();
+    }
+
+    /* [NOT STOCK] The storage is host files that are written through, there is no device to shut down. */
+    Result FileSystemProxyImpl::ShutdownStorage() {
+        R_SUCCEED();
+    }
+
+    /* [NOT STOCK] Stock signs the save's certificate again. Our saves are directories without one. */
+    /* HOME sends 0x70 more bytes after the attribute, whose fields are not known.                  */
+    Result FileSystemProxyImpl::FixSaveDataCertificate(u8 space_id, const fs::SaveDataAttribute &attribute) {
+        AMS_UNUSED(space_id, attribute);
+        R_SUCCEED();
+    }
+
+    /* [STOCK] The owners, other than the program itself, whose saves the program's metadata lets it use. */
+    Result FileSystemProxyImpl::ListAccessibleSaveDataOwnerId(ams::sf::Out<s32> out_count, const ams::sf::OutArray<ncm::ApplicationId> &out_ids, s32 offset, s32 count, ncm::ApplicationId application_id) {
+        R_UNLESS(offset >= 0, fs::ResultInvalidOffset());
+        R_UNLESS(count >= 0,  fs::ResultInvalidSize());
+        R_UNLESS(static_cast<size_t>(count) <= out_ids.GetSize(), fs::ResultInvalidSize());
+
+        std::shared_ptr<impl::ProgramInfo> info;
+        R_TRY(GetProgramInfoByProgramId(std::addressof(info), application_id.value));
+
+        info->GetAccessControl()->ListSaveDataOwnedId(out_count.GetPointer(), out_ids.GetPointer(), offset, count);
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::GetProcessEnvironmentSource(ams::sf::Out<u8> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
+        /* Command 660 of Switch 2: 0 for a Switch 1 program and 1 for a Switch 2 one, which ns compares with */
+        /* the platform in its content meta. [NOT STOCK] Stock's way to tell them apart is not known. The     */
+        /* program id is used here, as in our loader: 01... on Switch 1 and 04... on Switch 2.                */
+        AMS_UNUSED(attr);
+        R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
+
+        ncm::ProgramId program_id;
+        R_TRY(emu::GetProgramIdByContentPath(std::addressof(program_id), path.str));
+        *out = (program_id.value >> 56) == 0x04 ? 1 : 0;
+        R_SUCCEED();
+    }
+
     Result FileSystemProxyImpl::GetRightsIdByPath(ams::sf::Out<fs::RightsId> out, const fssrv::sf::FspPath &path) {
         R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
         R_RETURN(emu::GetRightsIdByContentPath(out.GetPointer(), nullptr, path.str));
@@ -736,8 +1005,11 @@ namespace ams::fssrv {
         R_RETURN(NotImplementedForEmulator("QuerySaveDataInternalStorageTotalSize"));
     }
 
-    Result FileSystemProxyImpl::GetSaveDataCommitId() {
-        R_RETURN(NotImplementedForEmulator("GetSaveDataCommitId"));
+    Result FileSystemProxyImpl::GetSaveDataCommitId(ams::sf::Out<s64> out, u8 space_id, u64 save_data_id) {
+        fs::SaveDataExtraData extra;
+        R_TRY(emu::ReadSaveDataExtraData(std::addressof(extra), static_cast<fs::SaveDataSpaceId>(space_id), save_data_id));
+        *out = extra.commit_id;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::UnregisterExternalKey(const fs::RightsId &rights_id) {
@@ -781,7 +1053,7 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::RegisterProgramIndexMapInfo(const ams::sf::InBuffer &buffer, s32 count) {
-        R_RETURN(NotImplementedForEmulator("RegisterProgramIndexMapInfo"));
+        R_RETURN(g_program_index_map.Reset(buffer.GetPointer(), buffer.GetSize(), count));
     }
 
     Result FileSystemProxyImpl::SetBisRootForHost(u32 id, const fssrv::sf::FspPath &path) {
@@ -811,7 +1083,9 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OutputAccessLogToSdCard(const ams::sf::InBuffer &buf) {
-        R_RETURN(NotImplementedForEmulator("OutputAccessLogToSdCard"));
+        /* Access logging is off, as on a retail console. */
+        AMS_UNUSED(buf);
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::RegisterUpdatePartition() {
@@ -831,10 +1105,10 @@ namespace ams::fssrv {
     /* ... */
 
     Result FileSystemProxyImpl::GetProgramIndexForAccessLog(ams::sf::Out<u32> out_idx, ams::sf::Out<u32> out_count) {
-        /* A program outside a multi-program application is index 0 of 1. Multi-program applications */
-        /* need RegisterProgramIndexMapInfo, which is not implemented yet.                          */
-        *out_idx   = 0;
-        *out_count = 1;
+        ncm::ProgramId program_id;
+        ncm::StorageId storage_id;
+        R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
+        g_program_index_map.GetIndex(out_idx.GetPointer(), out_count.GetPointer(), program_id);
         R_SUCCEED();
     }
 
@@ -854,15 +1128,18 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::OutputMultiProgramTagAccessLog() {
-        R_RETURN(NotImplementedForEmulator("OutputMultiProgramTagAccessLog"));
+        /* Access logging is off, as on a retail console. */
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::FlushAccessLogOnSdCard() {
-        R_RETURN(NotImplementedForEmulator("FlushAccessLogOnSdCard"));
+        /* Access logging is off, as on a retail console. */
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::OutputApplicationInfoAccessLog() {
-        R_RETURN(NotImplementedForEmulator("OutputApplicationInfoAccessLog"));
+        /* Access logging is off, as on a retail console. */
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::RegisterDebugConfiguration(u32 key, s64 value) {

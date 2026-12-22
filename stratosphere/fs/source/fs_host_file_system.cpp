@@ -34,9 +34,12 @@ namespace ams::fs::emu {
             private:
                 s64 m_handle;
                 s64 m_size;
+                fs::OpenMode m_mode;
+                bool m_live;
                 os::SdkMutex m_mutex;
             public:
-                HostFile(s64 handle, s64 size) : m_handle(handle), m_size(size), m_mutex() { /* ... */ }
+                /* A live file's size is asked for each time, as the host may change it. */
+                HostFile(s64 handle, s64 size, fs::OpenMode mode, bool live) : m_handle(handle), m_size(size), m_mode(mode), m_live(live), m_mutex() { /* ... */ }
 
                 virtual ~HostFile() {
                     semihosting::Close(m_handle);
@@ -47,7 +50,7 @@ namespace ams::fs::emu {
 
                     /* Clamp to the end of the file, as fs::fsa::IFile requires. */
                     size_t read_size = 0;
-                    R_TRY(this->DryRead(std::addressof(read_size), offset, size, option, fs::OpenMode_Read));
+                    R_TRY(this->DryRead(std::addressof(read_size), offset, size, option, m_mode));
                     if (read_size == 0) {
                         *out = 0;
                         R_SUCCEED();
@@ -63,7 +66,13 @@ namespace ams::fs::emu {
                 }
 
                 virtual Result DoGetSize(s64 *out) override {
-                    *out = m_size;
+                    if (m_live) {
+                        const s64 size = semihosting::GetLength(m_handle);
+                        R_UNLESS(size >= 0, fs::ResultUnexpectedInLocalFileSystemE());
+                        *out = size;
+                    } else {
+                        *out = m_size;
+                    }
                     R_SUCCEED();
                 }
 
@@ -72,13 +81,21 @@ namespace ams::fs::emu {
                 }
 
                 virtual Result DoWrite(s64 offset, const void *buffer, size_t size, const fs::WriteOption &option) override {
-                    AMS_UNUSED(offset, buffer, size, option);
-                    R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+                    bool need_append = false;
+                    R_TRY(this->DryWrite(std::addressof(need_append), offset, size, option, m_mode));
+
+                    std::scoped_lock lk(m_mutex);
+                    R_UNLESS(semihosting::Seek(m_handle, offset), fs::ResultUnexpectedInLocalFileSystemE());
+                    R_UNLESS(semihosting::Write(m_handle, buffer, size) == 0, fs::ResultNotEnoughFreeSpace());
+                    R_SUCCEED();
                 }
 
                 virtual Result DoSetSize(s64 size) override {
-                    AMS_UNUSED(size);
-                    R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+                    R_TRY(this->DrySetSize(size, m_mode));
+
+                    std::scoped_lock lk(m_mutex);
+                    R_UNLESS(semihosting::SetLength(m_handle, size), fs::ResultNotEnoughFreeSpace());
+                    R_SUCCEED();
                 }
 
                 virtual Result DoOperateRange(void *dst, size_t dst_size, fs::OperationId op_id, s64 offset, s64 size, const void *src, size_t src_size) override {
@@ -93,33 +110,61 @@ namespace ams::fs::emu {
 
         /*
          * Semihosting cannot list directories, so a directory is described by a ".dirlist"
-         * index next to its entries (written by ounce/tools/mkdirlist.py). One entry per
+         * index in it, which QEMU makes up from the folder when it is opened. One entry per
          * line: "D <name>" for a directory, "F <size> <name>" for a file.
          */
         constexpr const char DirListName[] = ".dirlist";
-        constexpr size_t DirListSizeMax = 0x2000;
+        constexpr s64 DirListSizeMax = 4_MB;
+
+        /*
+         * Names a FAT card cannot have. This also keeps a path inside its root: Windows
+         * takes a backslash for a separator and a colon for a drive or a stream.
+         */
+        bool IsValidRelativePath(const char *path) {
+            const char *component = path;
+            for (const char *cur = path; ; ++cur) {
+                if (*cur == '/' || *cur == 0) {
+                    if (cur - component == 2 && component[0] == '.' && component[1] == '.') {
+                        return false;
+                    }
+                    if (*cur == 0) {
+                        return true;
+                    }
+                    component = cur + 1;
+                } else if (static_cast<u8>(*cur) < 0x20 || std::strchr("\\:*?\"<>|", *cur) != nullptr) {
+                    return false;
+                }
+            }
+        }
 
         class HostDirectory final : public fs::fsa::IDirectory, public fs::impl::Newable {
             private:
-                char m_list[DirListSizeMax];
+                std::unique_ptr<char[]> m_list;
                 size_t m_list_size;
                 size_t m_cursor;
                 fs::OpenDirectoryMode m_mode;
             public:
-                explicit HostDirectory(fs::OpenDirectoryMode mode) : m_list_size(0), m_cursor(0), m_mode(mode) { /* ... */ }
+                explicit HostDirectory(fs::OpenDirectoryMode mode) : m_list(), m_list_size(0), m_cursor(0), m_mode(mode) { /* ... */ }
 
                 bool Load(s64 handle, s64 size) {
-                    if (size < 0 || static_cast<size_t>(size) > sizeof(m_list)) {
+                    if (size < 0 || size > DirListSizeMax) {
+                        return false;
+                    }
+                    if (size == 0) {
+                        return true;
+                    }
+                    m_list = std::unique_ptr<char[]>(new (std::nothrow) char[size]);
+                    if (m_list == nullptr || semihosting::Read(handle, m_list.get(), size) != 0) {
                         return false;
                     }
                     m_list_size = static_cast<size_t>(size);
-                    return size == 0 || semihosting::Read(handle, m_list, size) == 0;
+                    return true;
                 }
             private:
                 /* Parse the next wanted entry at or after *cursor. */
                 bool Next(size_t *cursor, fs::DirectoryEntry *out) const {
                     while (*cursor < m_list_size) {
-                        const char *line = m_list + *cursor;
+                        const char *line = m_list.get() + *cursor;
                         size_t len = 0;
                         while (*cursor + len < m_list_size && line[len] != '\n') {
                             ++len;
@@ -193,7 +238,7 @@ namespace ams::fs::emu {
 
     }
 
-    HostFileSystem::HostFileSystem(const char *root) {
+    HostFileSystem::HostFileSystem(const char *root, bool writable) : m_writable(writable) {
         util::Strlcpy(m_root, root, sizeof(m_root));
     }
 
@@ -207,7 +252,7 @@ namespace ams::fs::emu {
             R_THROW(fs::ResultPathNotFound());
         }
 
-        auto file = std::make_unique<HostFile>(handle, size);
+        auto file = std::make_unique<HostFile>(handle, size, fs::OpenMode_Read, false);
         if (file == nullptr) {
             semihosting::Close(handle);
             R_THROW(fs::ResultAllocationMemoryFailedInLocalFileSystemA());
@@ -222,17 +267,21 @@ namespace ams::fs::emu {
         while (*rel == '/') {
             ++rel;
         }
+        if (!IsValidRelativePath(rel)) {
+            return false;
+        }
         const int len = util::TSNPrintf(dst, dst_size, "%s/%s", m_root, rel);
         return len >= 0 && static_cast<size_t>(len) < dst_size;
     }
 
     Result HostFileSystem::DoOpenFile(std::unique_ptr<fs::fsa::IFile> *out_file, const fs::Path &path, fs::OpenMode mode) {
-        R_UNLESS((mode & fs::OpenMode_Write) == 0, fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        const bool write = (mode & fs::OpenMode_Write) != 0;
+        R_UNLESS(!write || m_writable, fs::ResultUnsupportedWriteForReadOnlyFileSystem());
 
         char host_path[fs::EntryNameLengthMax + 1];
         R_UNLESS(this->MakeHostPath(host_path, sizeof(host_path), path), fs::ResultTooLongPath());
 
-        const s64 handle = semihosting::Open(host_path, semihosting::OpenMode_ReadBinary);
+        const s64 handle = semihosting::Open(host_path, write ? semihosting::OpenMode_ReadWriteBinary : semihosting::OpenMode_ReadBinary);
         Log("[fs] OpenFile(%s) -> %s\n", host_path, handle >= 0 ? "ok" : "not found");
         R_UNLESS(handle >= 0, fs::ResultPathNotFound());
 
@@ -242,7 +291,7 @@ namespace ams::fs::emu {
             R_THROW(fs::ResultPathNotFound());
         }
 
-        auto file = std::make_unique<HostFile>(handle, size);
+        auto file = std::make_unique<HostFile>(handle, size, mode, m_writable);
         if (file == nullptr) {
             semihosting::Close(handle);
             R_THROW(fs::ResultAllocationMemoryFailedInLocalFileSystemA());
@@ -307,44 +356,151 @@ namespace ams::fs::emu {
         R_SUCCEED();
     }
 
+    Result HostFileSystem::MakeWritablePath(char *dst, size_t dst_size, const fs::Path &path) const {
+        R_UNLESS(m_writable, fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        R_UNLESS(this->MakeHostPath(dst, dst_size, path), fs::ResultInvalidPath());
+        R_SUCCEED();
+    }
+
+    Result HostFileSystem::EnsureNotFound(const fs::Path &path) {
+        fs::DirectoryEntryType type;
+        R_UNLESS(R_FAILED(this->DoGetEntryType(std::addressof(type), path)), fs::ResultPathAlreadyExists());
+        R_SUCCEED();
+    }
+
+    Result HostFileSystem::EnsureType(const fs::Path &path, fs::DirectoryEntryType wanted) {
+        fs::DirectoryEntryType type;
+        R_TRY(this->DoGetEntryType(std::addressof(type), path));
+        R_UNLESS(type == wanted, fs::ResultPathNotFound());
+        R_SUCCEED();
+    }
+
     Result HostFileSystem::DoCreateFile(const fs::Path &path, s64 size, int flags) {
-        AMS_UNUSED(path, size, flags);
-        R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        /* Big files are split only on a real FAT32 card. */
+        AMS_UNUSED(flags);
+
+        char host_path[fs::EntryNameLengthMax + 1];
+        R_TRY(this->MakeWritablePath(host_path, sizeof(host_path), path));
+        R_TRY(this->EnsureNotFound(path));
+
+        const s64 handle = semihosting::Open(host_path, semihosting::OpenMode_CreateBinary);
+        R_UNLESS(handle >= 0, fs::ResultPathNotFound());
+        const bool sized = size == 0 || semihosting::SetLength(handle, size);
+        semihosting::Close(handle);
+        if (!sized) {
+            semihosting::Remove(host_path);
+            R_THROW(fs::ResultNotEnoughFreeSpace());
+        }
+        R_SUCCEED();
     }
 
     Result HostFileSystem::DoDeleteFile(const fs::Path &path) {
-        AMS_UNUSED(path);
-        R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        char host_path[fs::EntryNameLengthMax + 1];
+        R_TRY(this->MakeWritablePath(host_path, sizeof(host_path), path));
+        R_TRY(this->EnsureType(path, fs::DirectoryEntryType_File));
+        R_UNLESS(semihosting::Remove(host_path), fs::ResultTargetLocked());
+        R_SUCCEED();
     }
 
     Result HostFileSystem::DoCreateDirectory(const fs::Path &path) {
-        AMS_UNUSED(path);
-        R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        char host_path[fs::EntryNameLengthMax + 1];
+        R_TRY(this->MakeWritablePath(host_path, sizeof(host_path), path));
+        R_TRY(this->EnsureNotFound(path));
+        R_UNLESS(semihosting::MakeDirectory(host_path), fs::ResultPathNotFound());
+        R_SUCCEED();
     }
 
     Result HostFileSystem::DoDeleteDirectory(const fs::Path &path) {
-        AMS_UNUSED(path);
-        R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        char host_path[fs::EntryNameLengthMax + 1];
+        R_TRY(this->MakeWritablePath(host_path, sizeof(host_path), path));
+        R_TRY(this->EnsureType(path, fs::DirectoryEntryType_Directory));
+
+        s64 count;
+        {
+            std::unique_ptr<fs::fsa::IDirectory> dir;
+            R_TRY(this->DoOpenDirectory(std::addressof(dir), path, fs::OpenDirectoryMode_All));
+            R_TRY(dir->GetEntryCount(std::addressof(count)));
+        }
+        R_UNLESS(count == 0, fs::ResultDirectoryNotEmpty());
+        R_UNLESS(semihosting::Remove(host_path), fs::ResultTargetLocked());
+        R_SUCCEED();
+    }
+
+    Result HostFileSystem::DeleteRecursively(const fs::Path &path, bool keep_root) {
+        R_UNLESS(m_writable, fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        R_TRY(this->EnsureType(path, fs::DirectoryEntryType_Directory));
+
+        /* The list is taken when the directory is opened, so entries can go while it is read. */
+        std::unique_ptr<fs::fsa::IDirectory> dir;
+        R_TRY(this->DoOpenDirectory(std::addressof(dir), path, fs::OpenDirectoryMode_All));
+
+        auto entry = std::make_unique<fs::DirectoryEntry>();
+        R_UNLESS(entry != nullptr, fs::ResultAllocationMemoryFailedInLocalFileSystemA());
+        while (true) {
+            s64 count;
+            R_TRY(dir->Read(std::addressof(count), entry.get(), 1));
+            if (count == 0) {
+                break;
+            }
+
+            fs::Path child;
+            R_TRY(child.Initialize(path));
+            R_TRY(child.AppendChild(entry->name));
+            if (entry->type == fs::DirectoryEntryType_Directory) {
+                R_TRY(this->DeleteRecursively(child, false));
+            } else {
+                R_TRY(this->DoDeleteFile(child));
+            }
+        }
+        dir.reset();
+
+        if (!keep_root) {
+            R_TRY(this->DoDeleteDirectory(path));
+        }
+        R_SUCCEED();
     }
 
     Result HostFileSystem::DoDeleteDirectoryRecursively(const fs::Path &path) {
-        AMS_UNUSED(path);
-        R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
-    }
-
-    Result HostFileSystem::DoRenameFile(const fs::Path &old_path, const fs::Path &new_path) {
-        AMS_UNUSED(old_path, new_path);
-        R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
-    }
-
-    Result HostFileSystem::DoRenameDirectory(const fs::Path &old_path, const fs::Path &new_path) {
-        AMS_UNUSED(old_path, new_path);
-        R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        R_RETURN(this->DeleteRecursively(path, false));
     }
 
     Result HostFileSystem::DoCleanDirectoryRecursively(const fs::Path &path) {
+        R_RETURN(this->DeleteRecursively(path, true));
+    }
+
+    Result HostFileSystem::Rename(const fs::Path &old_path, const fs::Path &new_path, fs::DirectoryEntryType type) {
+        char old_host_path[fs::EntryNameLengthMax + 1];
+        char new_host_path[fs::EntryNameLengthMax + 1];
+        R_TRY(this->MakeWritablePath(old_host_path, sizeof(old_host_path), old_path));
+        R_TRY(this->MakeWritablePath(new_host_path, sizeof(new_host_path), new_path));
+        R_TRY(this->EnsureType(old_path, type));
+        /* A change of case only is the same entry on the host. */
+        if (util::Strnicmp(old_host_path, new_host_path, sizeof(old_host_path)) != 0) {
+            R_TRY(this->EnsureNotFound(new_path));
+        }
+        R_UNLESS(semihosting::Rename(old_host_path, new_host_path), fs::ResultTargetLocked());
+        R_SUCCEED();
+    }
+
+    Result HostFileSystem::DoRenameFile(const fs::Path &old_path, const fs::Path &new_path) {
+        R_RETURN(this->Rename(old_path, new_path, fs::DirectoryEntryType_File));
+    }
+
+    Result HostFileSystem::DoRenameDirectory(const fs::Path &old_path, const fs::Path &new_path) {
+        R_RETURN(this->Rename(old_path, new_path, fs::DirectoryEntryType_Directory));
+    }
+
+    /* The sizes of a card, not of the host's disk. */
+    Result HostFileSystem::DoGetFreeSpaceSize(s64 *out, const fs::Path &path) {
         AMS_UNUSED(path);
-        R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+        *out = m_writable ? 32_GB : 0;
+        R_SUCCEED();
+    }
+
+    Result HostFileSystem::DoGetTotalSpaceSize(s64 *out, const fs::Path &path) {
+        AMS_UNUSED(path);
+        *out = 64_GB;
+        R_SUCCEED();
     }
 
 }

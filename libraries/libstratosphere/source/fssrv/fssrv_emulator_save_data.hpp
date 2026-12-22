@@ -23,10 +23,20 @@ namespace ams::fssrv::emu {
     /* Layout on the partition (Nintendo's FS uses the same two top-level directories):           */
     /*   /save/<save id>                 the save, as a directory save (committed/working dirs)   */
     /*   /saveMeta/<save id>/extradata   its SaveDataExtraData (0x200 bytes)                      */
+    /*   /saveMeta/<save id>/<type>.meta its meta file, such as the thumbnail                     */
+    /* System saves are named by their fixed id. The others get the next free id, and are found   */
+    /* by the attribute in their extra data (Nintendo's FS keeps an index for this).              */
+    /* Temporary saves are below /temp, and those on the SD card below /Nintendo.                 */
     /* The console stores each save as a single journaled save file with the extra data in its    */
     /* header; that container format is not reimplemented yet.                                    */
 
-    Result CreateSaveData(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info);
+    Result CreateSaveData(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info = {});
+
+    /* The id of the save with an attribute; ResultTargetNotFound without one. */
+    Result GetSaveDataId(fs::SaveDataId *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute);
+
+    /* The directory that holds a save's meta files. */
+    Result OpenSaveDataMetaDirectory(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute);
     Result OpenSaveData(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute);
     Result DeleteSaveData(fs::SaveDataSpaceId space_id, fs::SaveDataId save_id);
 

@@ -39,6 +39,9 @@ namespace ams::fssrv {
             std::shared_ptr<NcaFileSystemService> m_nca_service;
             std::shared_ptr<SaveDataFileSystemService> m_save_data_service;
             u64 m_process_id;
+        private:
+            /* Save data commands take program id 0 for the caller's own saves. */
+            Result ResolveSaveDataAttribute(fs::SaveDataAttribute *out, const fs::SaveDataAttribute &attribute);
         public:
             FileSystemProxyImpl();
             ~FileSystemProxyImpl();
@@ -84,6 +87,13 @@ namespace ams::fssrv {
             Result FindSaveDataWithFilter(ams::sf::Out<s64> out_count, const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataFilter &filter);
             Result ReadSaveDataFileSystemExtraData(const ams::sf::OutBuffer &buffer, u64 save_data_id);
             Result WriteSaveDataFileSystemExtraData(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer);
+            Result OpenSaveDataInfoReaderOnlyCacheStorage(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataInfoReader>> out);
+            Result OpenSaveDataTransferProhibiter(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::ISaveDataTransferProhibiter>> out, ncm::ApplicationId application_id);
+            Result WriteSaveDataFileSystemExtraDataWithMask(u64 save_data_id, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask);
+            Result ReadSaveDataFileSystemExtraDataBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute);
+            Result WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const fs::SaveDataAttribute &attribute, u8 space_id, const ams::sf::InBuffer &buffer, const ams::sf::InBuffer &mask);
+            Result ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute(const ams::sf::OutBuffer &buffer, u8 space_id, const fs::SaveDataAttribute &attribute, const ams::sf::InBuffer &mask);
+            Result OpenSaveDataMetaFile(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFile>> out, u8 space_id, const fs::SaveDataAttribute &attribute, u32 type);
             /* ... */
             Result OpenImageDirectoryFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, u32 id);
             /* ... */
@@ -112,6 +122,11 @@ namespace ams::fssrv {
             Result GetRightsId(ams::sf::Out<fs::RightsId> out, ncm::ProgramId program_id, ncm::StorageId storage_id);
             Result RegisterExternalKey(const fs::RightsId &rights_id, const spl::AccessKey &access_key);
             Result UnregisterAllExternalKey();
+            Result DetachSdCard();
+            Result ShutdownStorage();
+            Result FixSaveDataCertificate(u8 space_id, const fs::SaveDataAttribute &attribute);
+            Result ListAccessibleSaveDataOwnerId(ams::sf::Out<s32> out_count, const ams::sf::OutArray<ncm::ApplicationId> &out_ids, s32 offset, s32 count, ncm::ApplicationId application_id);
+            Result GetProcessEnvironmentSource(ams::sf::Out<u8> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr);
             Result GetProgramId(ams::sf::Out<ncm::ProgramId> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr);
             Result GetRightsIdByPath(ams::sf::Out<fs::RightsId> out, const fssrv::sf::FspPath &path);
             Result GetRightsIdAndKeyGenerationByPathObsolete(ams::sf::Out<fs::RightsId> out, ams::sf::Out<u8> out_key_generation, const fssrv::sf::FspPath &path);
@@ -124,7 +139,7 @@ namespace ams::fssrv {
             Result VerifySaveDataFileSystemBySaveDataSpaceId();
             Result CorruptSaveDataFileSystemBySaveDataSpaceId();
             Result QuerySaveDataInternalStorageTotalSize();
-            Result GetSaveDataCommitId();
+            Result GetSaveDataCommitId(ams::sf::Out<s64> out, u8 space_id, u64 save_data_id);
             Result UnregisterExternalKey(const fs::RightsId &rights_id);
             Result SetSdCardEncryptionSeed(const fs::EncryptionSeed &seed);
             Result SetSdCardAccessibility(bool accessible);
