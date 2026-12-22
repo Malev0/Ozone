@@ -35,16 +35,108 @@ namespace ams::bpmpmr {
         constinit os::SystemEventType g_state_table_event;
         constinit bool g_logged_temperature = false;
 
-        /* Without a clock tree model, report the same range for every clock. SwitchBrew notes that   */
-        /* on Switch 2 GetPossibleClockRates returns only the minimum and maximum rates.              */
+        /* GetPossibleClockRates returns only the minimum and maximum rates on Switch 2, as this type. */
+        constexpr s32 ClockRateTypeRange = 2;
+
+        /* The range for a device whose range is not known. */
         constexpr u32 MinimumClockRate = 32'768;
         constexpr u32 MaximumClockRate = 1'600'000'000;
-        constexpr s32 ClockRateTypeRange = 1;
 
-        /* nvservices reads this GPU clock to configure the FECS watchdog.
-         * Use a provisional boot rate until the GPU clock tree is modelled. */
-        constexpr u32 GpuClockDeviceCode = 0x40000429;
-        constexpr u32 GpuBootClockRate = 300'000'000;
+        /* What a retail console reports for each device: the current rate (taken here as the initial one) */
+        /* and the possible range. A range of zero is a device that cannot list its rates.                */
+        struct DeviceInfo {
+            u32 device_code;
+            u32 clock_rate;
+            u32 minimum_clock_rate;
+            u32 maximum_clock_rate;
+        };
+
+        constexpr const DeviceInfo DeviceInfos[] = {
+            { 0x40000001, 1'100'800'000, 115'200'000, 1'702'400'000 },
+            { 0x40000002,   561'000'000, 306'000'000, 1'389'750'000 },
+            { 0x40000039, 2'133'000'000, 204'000'000, 3'750'000'000 },
+            { 0x40000401,    19'200'000,     150'000,    19'200'000 },
+            { 0x40000402,   750'000'000, 750'000'000,   750'000'000 },
+            { 0x40000403,   750'000'000, 750'000'000,   750'000'000 },
+            { 0x40000404,    81'600'000,   3'187'500,    81'600'000 },
+            { 0x40000405,   204'000'000, 204'000'000,   204'000'000 },
+            { 0x40000406,   300'000'000,   5'836'575,   375'000'000 },
+            { 0x40000407,    12'288'010,     384'000,    49'152'043 },
+            { 0x40000408,   204'000'000, 204'000'000,   204'000'000 },
+            { 0x4000040E,    19'200'000,  19'200'000,    19'200'000 },
+            { 0x4000040F,    12'288'010,     384'000,    12'288'010 },
+            { 0x40000411,    12'288'010,     384'000,    12'288'010 },
+            { 0x40000412,    12'288'010,     384'000,    12'288'010 },
+            { 0x40000413,    24'000'000,  24'000'000,    24'000'000 },
+            { 0x40000415,   750'000'000,   5'859'375,   750'000'000 },
+            { 0x40000416,    40'800'000,   3'187'500,    40'800'000 },
+            { 0x40000419,   204'000'000,   3'187'500,   204'000'000 },
+            { 0x4000041A,   204'000'000,  51'000'000,   204'000'000 },
+            { 0x4000041B,   204'000'000,   6'375'000,   408'000'000 },
+            { 0x4000041C,   750'000'000,  12'698'437,   999'998'437 },
+            { 0x4000041D,    49'152'043,     384'000,    49'152'043 },
+            { 0x4000041E,    49'152'043,     384'000,    49'152'043 },
+            { 0x40000424,    51'000'000,   3'187'500,    51'000'000 },
+            { 0x40000425,    12'000'000,   3'187'500,    51'000'000 },
+            { 0x40000426,    51'000'000,   3'187'500,    51'000'000 },
+            { 0x40000427,    51'000'000,   3'187'500,    51'000'000 },
+            { 0x40000428,    51'000'000,  51'000'000,    51'000'000 },
+            { 0x40000429,   561'000'000, 306'000'000, 1'389'750'000 },
+            { 0x4000042A,   204'000'000, 204'000'000,   204'000'000 },
+            { 0x4000042E,   204'000'000,   3'187'500,   408'000'000 },
+            { 0x4000042F,   120'000'000, 120'000'000,   120'000'000 },
+            { 0x40000438,    49'152'043,     384'000,    49'152'043 },
+            { 0x40000439,             0,           1, 1'705'032'704 },
+            { 0x4000043A,    49'152'043,     384'000,    49'152'043 },
+            { 0x4000043B,             0,           1, 1'705'032'704 },
+            { 0x4000043C,     1'536'001,     384'000,    49'152'043 },
+            { 0x4000043D,             0,           1, 1'705'032'704 },
+            { 0x4000043E,     1'536'001,     384'000,    49'152'043 },
+            { 0x4000043F,             0,           1, 1'705'032'704 },
+            { 0x40000440,    49'152'043,     384'000,    49'152'043 },
+            { 0x40000441,             0,           1, 1'705'032'704 },
+            { 0x40000442,    49'152'043,     384'000,    49'152'043 },
+            { 0x40000443,             0,           1, 1'705'032'704 },
+            { 0x40000445,             0,           0,             0 },
+            { 0x40000447,   272'000'000,  25'500'000,   272'000'000 },
+            { 0x40000448,   102'000'000, 102'000'000,   102'000'000 },
+            { 0x40000449,   208'333'333,   4'882'812,   625'000'000 },
+            { 0x4000044A,   583'680'000,           1,   583'680'000 },
+            { 0x4000044B,    12'019'230,  12'019'230,    12'019'230 },
+            { 0x4000044C,       300'480,     300'480,       300'480 },
+            { 0x4000044D,    26'041'666,  26'041'666,    26'041'666 },
+            { 0x4000044E,       217'013,     217'013,       217'013 },
+            { 0x4000044F,   583'680'000,           1,   583'680'000 },
+
+            /* Rates seen in the state table only. */
+            { 0x400004A7, 0x1C3A9000, MinimumClockRate, MaximumClockRate },
+            { 0x40000532, 0x29F63000, MinimumClockRate, MaximumClockRate },
+            { 0x400005DE, 0x286F9000, MinimumClockRate, MaximumClockRate },
+        };
+
+        constexpr const DeviceInfo *FindDeviceInfo(u32 device_code) {
+            for (const auto &info : DeviceInfos) {
+                if (info.device_code == device_code) {
+                    return std::addressof(info);
+                }
+            }
+            return nullptr;
+        }
+
+        /* Within these ranges, exactly the devices in the table exist. Other codes have not been checked. */
+        constexpr bool IsCheckedDeviceCode(u32 device_code) {
+            return (0x40000001 <= device_code && device_code <= 0x4000005F) ||
+                   (device_code == 0x40000080) ||
+                   (0x400000C9 <= device_code && device_code <= 0x400000CD) ||
+                   (0x40000400 <= device_code && device_code <= 0x4000044F);
+        }
+
+        /* The devices in the manager's state table, in order. */
+        constexpr const u32 StateTableDeviceCodes[] = { 0x40000001, 0x40000002, 0x40000039, 0x400005DE, 0x40000532, 0x400004A7, };
+
+        /* Results without a known name. */
+        constexpr u32 ResultValueNoPossibleClockRates = 0x501; /* 2257-0002 */
+        constexpr u32 ResultValueNoDvfsTable          = 0x2C5; /* 2197-0001 */
 
         ModuleState &GetState(u32 device_code) {
             std::scoped_lock lk(g_lock);
@@ -54,10 +146,11 @@ namespace ams::bpmpmr {
                 }
             }
             AMS_ABORT_UNLESS(g_device_count < MaxDevices);
+            const auto *info = FindDeviceInfo(device_code);
             auto &dev = g_devices[g_device_count++];
             dev.device_code = device_code;
             dev.state = {
-                .clock_rate = device_code == GpuClockDeviceCode ? GpuBootClockRate : 0,
+                .clock_rate = info != nullptr ? info->clock_rate : 0,
                 .clock_enabled = false,
                 .power_enabled = false,
                 .reset_asserted = true,
@@ -134,7 +227,10 @@ namespace ams::bpmpmr {
 
     Result ClkrstSession::SetClockRate(u32 hz) {
         Log("[clkrst] %08x SetClockRate(%u)\n", m_device_code, hz);
-        GetState(m_device_code).clock_rate = std::clamp(hz, MinimumClockRate, MaximumClockRate);
+        /* The hardware picks the nearest rate its dividers allow; only the range is known here. */
+        const auto *info = FindDeviceInfo(m_device_code);
+        const bool has_range = info != nullptr && info->maximum_clock_rate != 0;
+        GetState(m_device_code).clock_rate = std::clamp(hz, has_range ? info->minimum_clock_rate : MinimumClockRate, has_range ? info->maximum_clock_rate : MaximumClockRate);
         SignalStateChanged();
         R_SUCCEED();
     }
@@ -152,19 +248,22 @@ namespace ams::bpmpmr {
 
     Result ClkrstSession::GetPossibleClockRates(sf::Out<s32> out_type, sf::Out<s32> out_count, const sf::OutMapAliasArray<u32> &rates, s32 max_count) {
         Log("[clkrst] %08x GetPossibleClockRates(max %d)\n", m_device_code, max_count);
+        const auto *info = FindDeviceInfo(m_device_code);
+        R_UNLESS(info == nullptr || info->maximum_clock_rate != 0, result::impl::MakeResult(ResultValueNoPossibleClockRates));
+
         s32 count = 0;
-        if (max_count > 0 && rates.GetSize() > 0) { rates[count++] = MinimumClockRate; }
-        if (max_count > 1 && rates.GetSize() > 1) { rates[count++] = MaximumClockRate; }
+        if (max_count > 0 && rates.GetSize() > 0) { rates[count++] = info != nullptr ? info->minimum_clock_rate : MinimumClockRate; }
+        if (max_count > 1 && rates.GetSize() > 1) { rates[count++] = info != nullptr ? info->maximum_clock_rate : MaximumClockRate; }
         out_type.SetValue(ClockRateTypeRange);
         out_count.SetValue(count);
         R_SUCCEED();
     }
 
     Result ClkrstSession::GetDvfsTable(sf::Out<s32> out_count, const sf::OutAutoSelectArray<u32> &rates, const sf::OutAutoSelectArray<s32> &voltages, s32 max_count) {
-        AMS_UNUSED(rates, voltages);
+        /* No device has a DVFS table on a retail console. */
+        AMS_UNUSED(out_count, rates, voltages);
         Log("[clkrst] %08x GetDvfsTable(max %d)\n", m_device_code, max_count);
-        out_count.SetValue(0);
-        R_SUCCEED();
+        R_THROW(result::impl::MakeResult(ResultValueNoDvfsTable));
     }
 
     Result ClkrstSession::IsParentClock(sf::Out<bool> out, u32 device_code) {
@@ -183,6 +282,11 @@ namespace ams::bpmpmr {
 
     /* IClkrstManager. */
     Result ClkrstManager::OpenSession(sf::Out<sf::SharedPointer<impl::IClkrstSession>> out, u32 device_code, u32 unk) {
+        if (IsCheckedDeviceCode(device_code) && FindDeviceInfo(device_code) == nullptr) {
+            Log("[clkrst] OpenSession(%08x, %u): no such device\n", device_code, unk);
+            R_THROW(ddsf::ResultDeviceCodeNotFound());
+        }
+
         /* Bus reopens a session for every PWM access, so only the first open of a device is logged. */
         if (MarkOpened(device_code)) {
             Log("[clkrst] OpenSession(%08x, %u)\n", device_code, unk);
@@ -209,11 +313,10 @@ namespace ams::bpmpmr {
     }
 
     Result ClkrstManager::GetClkrstStateTable(sf::Out<s32> out_count, const sf::OutMapAliasArray<ClkrstStateEntry> &table, s32 max_count) {
-        std::scoped_lock lk(g_lock);
-        const size_t count = std::min<size_t>({ g_device_count, static_cast<size_t>(std::max(max_count, 0)), table.GetSize() });
+        const size_t count = std::min<size_t>({ util::size(StateTableDeviceCodes), static_cast<size_t>(std::max(max_count, 0)), table.GetSize() });
         for (size_t i = 0; i < count; ++i) {
-            const auto &s = g_devices[i].state;
-            table[i] = { g_devices[i].device_code, s.clock_rate, (s.clock_enabled ? 1u : 0u) | (s.power_enabled ? 2u : 0u) | (s.reset_asserted ? 4u : 0u), s.minimum_voltage_clock_rate };
+            const auto &s = GetState(StateTableDeviceCodes[i]);
+            table[i] = { StateTableDeviceCodes[i], s.clock_rate, s.clock_enabled, s.power_enabled, s.reset_asserted, 0, s.minimum_voltage_clock_rate };
         }
         out_count.SetValue(static_cast<s32>(count));
         R_SUCCEED();
@@ -225,8 +328,7 @@ namespace ams::bpmpmr {
     }
 
     Result ClkrstManager::GetClkrstStateTableCount(sf::Out<s32> out) {
-        std::scoped_lock lk(g_lock);
-        out.SetValue(static_cast<s32>(g_device_count));
+        out.SetValue(static_cast<s32>(util::size(StateTableDeviceCodes)));
         R_SUCCEED();
     }
 
