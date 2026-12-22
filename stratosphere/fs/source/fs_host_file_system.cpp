@@ -332,6 +332,44 @@ namespace ams::fs::emu {
         R_SUCCEED();
     }
 
+    Result HostFileSystem::DoGetFileTimeStampRaw(fs::FileTimeStampRaw *out, const fs::Path &path) {
+        char host_path[fs::EntryNameLengthMax + 1];
+        R_UNLESS(this->MakeHostPath(host_path, sizeof(host_path), path), fs::ResultTooLongPath());
+
+        /* QEMU answers "<file>/.filetimes" with the three times in decimal. */
+        char times_path[fs::EntryNameLengthMax + 1];
+        const int path_len = util::TSNPrintf(times_path, sizeof(times_path), "%s/.filetimes", host_path);
+        R_UNLESS(path_len >= 0 && static_cast<size_t>(path_len) < sizeof(times_path), fs::ResultTooLongPath());
+
+        const s64 handle = semihosting::Open(times_path, semihosting::OpenMode_ReadBinary);
+        R_UNLESS(handle >= 0, fs::ResultPathNotFound());
+        ON_SCOPE_EXIT { semihosting::Close(handle); };
+
+        char text[0x60] = {};
+        const s64 size = semihosting::GetLength(handle);
+        R_UNLESS(0 < size && size < static_cast<s64>(sizeof(text)), fs::ResultUnexpectedInLocalFileSystemE());
+        R_UNLESS(semihosting::Read(handle, text, size) == 0, fs::ResultUnexpectedInLocalFileSystemE());
+
+        s64 times[3] = {};
+        const char *cur = text;
+        for (auto &time : times) {
+            while (*cur == ' ') {
+                ++cur;
+            }
+            while ('0' <= *cur && *cur <= '9') {
+                time = time * 10 + (*(cur++) - '0');
+            }
+        }
+
+        /* Homebrew knows the last member as "is valid". */
+        *out = {};
+        out->create        = times[0];
+        out->modify        = times[1];
+        out->access        = times[2];
+        out->is_local_time = true;
+        R_SUCCEED();
+    }
+
     Result HostFileSystem::DoOpenDirectory(std::unique_ptr<fs::fsa::IDirectory> *out_dir, const fs::Path &path, fs::OpenDirectoryMode mode) {
         char host_path[fs::EntryNameLengthMax + 1];
         R_UNLESS(this->MakeHostPath(host_path, sizeof(host_path), path), fs::ResultTooLongPath());
