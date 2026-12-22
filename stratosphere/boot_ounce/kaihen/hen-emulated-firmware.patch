@@ -1,0 +1,526 @@
+diff --git a/common/control.h b/common/control.h
+index 9148908..370d3a6 100644
+--- a/common/control.h
++++ b/common/control.h
+@@ -42,6 +42,8 @@ enum HenControlCommand {
+     HenControlCommand_AdoptReloadClient = 18,
+     HenControlCommand_GetApplicationLaunchStatus = 25,
+     HenControlCommand_TakeBootPlugins = 26,
++    /// Succeeds on a HEN that can run under an emulator (hen/source/emulated_firmware.hpp).
++    HenControlCommand_ProbeEmulatedFirmware = 65100,
+ };
+ 
+ 
+diff --git a/hen/source/emulated_firmware.hpp b/hen/source/emulated_firmware.hpp
+new file mode 100644
+index 0000000..13ff225
+--- /dev/null
++++ b/hen/source/emulated_firmware.hpp
+@@ -0,0 +1,86 @@
++// SPDX-License-Identifier: GPL-2.0-only
++//
++// HEN under an emulator whose FS and Loader are not Nintendo's. There is then
++// no FS code to patch and no Loader session to park: that FS does the same
++// things itself when HEN asks for them, with the commands below. Everything
++// else in HEN works as on a console.
++//
++// The bootstrap of such an emulator sends HenControlCommand_ProbeEmulatedFirmware
++// and marks the HenGameConfig with EmulatedFirmwareTable. A console's bootstrap
++// does neither.
++#pragma once
++
++#include <cstring>
++#include <switch.h>
++
++namespace emulated {
++
++/// Stands in for the address of FS's domain table in HenGameConfig::table.
++constexpr u64 FirmwareTable = 0x4e45485f554d4510;
++
++enum HomebrewLaunchFlag : u32 {
++    HomebrewLaunchFlag_Armed = BIT(0),
++    HomebrewLaunchFlag_Package = BIT(1),     ///< Switch 2 games open /kaihen/bin/game/exefs.nsp.
++    HomebrewLaunchFlag_Switch1Game = BIT(2), ///< Switch 1 games get nx-hbloader as rtld.
++};
++
++struct HomebrewLaunch {
++    u64 program_id; ///< The game that has started since the launch was armed, or zero.
++    u32 mounts;     ///< Its code mounts.
++    u32 reserved;
++};
++static_assert(sizeof(HomebrewLaunch) == 16);
++
++struct ModSummary {
++    Result result;
++    u32 loose_files;
++    u32 has_image;
++    u32 image_parts;
++    u32 image_replaces;
++    u32 input_files;
++};
++static_assert(sizeof(ModSummary) == 24);
++
++/// Borrows the FS root for one command.
++inline Service borrowRoot(Handle root) {
++    Service service = {};
++    serviceCreate(&service, root);
++    service.own_handle = false;
++    return service;
++}
++
++inline Result setLayeredFsEnabled(Handle root, bool enabled) {
++    Service fs = borrowRoot(root);
++    const u32 value = enabled;
++    return serviceDispatchIn(&fs, 65100, value);
++}
++
++inline Result setHomebrewLaunch(Handle root, u32 flags) {
++    Service fs = borrowRoot(root);
++    return serviceDispatchIn(&fs, 65101, flags);
++}
++
++inline Result getHomebrewLaunch(Handle root, HomebrewLaunch* out) {
++    Service fs = borrowRoot(root);
++    return serviceDispatchOut(&fs, 65102, *out);
++}
++
++/// The program's next launch creates its process from the package on the SD
++/// card. An empty path ends that.
++inline Result setCodePackage(Handle root, u64 program_id, const char* path) {
++    Service fs = borrowRoot(root);
++    char buffer[FS_MAX_PATH] = {};
++    std::strncpy(buffer, path, sizeof(buffer) - 1);
++    return serviceDispatchIn(&fs, 65103, program_id,
++        .buffer_attrs = {SfBufferAttr_HipcPointer | SfBufferAttr_In},
++        .buffers = {{buffer, sizeof(buffer)}},
++    );
++}
++
++/// Has FS compose a starting game's RomFS and keep it. Zero lets it go.
++inline Result prepareMods(Handle root, u64 program_id, ModSummary* out) {
++    Service fs = borrowRoot(root);
++    return serviceDispatchInOut(&fs, 65104, program_id, *out);
++}
++
++} // namespace emulated
+diff --git a/hen/source/game_arm.cpp b/hen/source/game_arm.cpp
+index bded0d8..6657f7e 100644
+--- a/hen/source/game_arm.cpp
++++ b/hen/source/game_arm.cpp
+@@ -17,6 +17,7 @@
+ #include <cstring>
+ #include <switch.h>
+ #include "game_arm.hpp"
++#include "emulated_firmware.hpp"
+ #include "log.hpp"
+ #include "layeredfs_heap_channel.hpp"
+ #include "../../common/control.h"
+@@ -169,6 +170,7 @@ Result GameArm::configure(const HenGameConfig& config) {
+     mount_config_.table = config.table;
+     mount_config_.domain = config.domain;
+     mount_config_.root_id = config.loader_root_id;
++    emulated_ = config.table == emulated::FirmwareTable;
+     configured_ = true;
+     R_SUCCEED();
+ }
+@@ -275,7 +277,7 @@ Result GameArm::handOver(Service* hen) const {
+ }
+ 
+ Result GameArm::setLayeredFsBindingTable(u64 address) {
+-    R_UNLESS(started_ && memory_ && state_ == State::WaitForInput,
++    R_UNLESS(started_ && (memory_ || emulated_) && state_ == State::WaitForInput,
+              UnexpectedState);
+     R_UNLESS(!layeredfs_binding_table_ && address && !(address & 7),
+              UnexpectedState);
+@@ -294,11 +296,11 @@ Result GameArm::replaceReaderSession(Handle session) {
+ }
+ 
+ bool GameArm::canInstallLayeredFs() const {
+-    return started_ && memory_ && state_ == State::WaitForInput;
++    return started_ && (memory_ || emulated_) && state_ == State::WaitForInput;
+ }
+ 
+ bool GameArm::gateIsFree() const {
+-    return started_ && memory_ &&
++    return started_ && (memory_ || emulated_) &&
+         (state_ == State::WaitForInput || state_ == State::WaitExit);
+ }
+ 
+@@ -337,6 +339,7 @@ const ounce::RetainedMemoryConfig& GameArm::memoryChannel() const {
+ /// Names the Switch 1 game whose code mounts serve nx-hbloader as rtld, or
+ /// clears it with zero (codefs_bindings.hpp homebrew_program_id).
+ Result GameArm::publishHomebrewProgram(u64 program_id) {
++    if (emulated_) return 0;
+     if (!layeredfs_binding_table_) {
+         return program_id ? MAKERESULT(Module_Libnx, LibnxError_NotInitialized) : 0;
+     }
+@@ -360,6 +363,7 @@ Result GameArm::publishHomebrewProgram(u64 program_id) {
+ }
+ 
+ Result GameArm::publishCodeFsDonor(u64 object) {
++    if (emulated_) return 0;
+     if (!layeredfs_binding_table_) return 0;
+     const u64 address = layeredfs_binding_table_ +
+         offsetof(LayeredFs::CodeFsBindingTable, excluded_donor_object);
+@@ -461,11 +465,13 @@ Result GameArm::openPackage() {
+         }
+         trace_.write(GameTracePoint_MonitorReady);
+ 
+-        memory_.emplace(memory_config_, reader_session_, filesystem_process_);
+-        Result rc = memory_->begin();
+-        trace_.write(GameTracePoint_MemoryReady, rc);
+-        if (R_FAILED(rc)) {
+-            return rc;
++        if (!emulated_) {
++            memory_.emplace(memory_config_, reader_session_, filesystem_process_);
++            Result rc = memory_->begin();
++            trace_.write(GameTracePoint_MemoryReady, rc);
++            if (R_FAILED(rc)) {
++                return rc;
++            }
+         }
+     }
+ 
+@@ -487,6 +493,12 @@ Result GameArm::openPackage() {
+     step_started_ = false;
+     before_step_count_ = 0;
+     current_mount_ = mount_config_;
++    if (emulated_) {
++        R_TRY(emulated::setHomebrewLaunch(filesystem_root_, 0));
++        state_ = State::WaitForInput;
++        status_.phase = HenGamePhase_WaitingForGame;
++        return 0;
++    }
+     gate_.emplace(*memory_, gate_config_);
+     mount_.emplace(*memory_, current_mount_);
+     if (bootstrap_restore_pending_) {
+@@ -547,6 +559,15 @@ Result GameArm::waitForInput() {
+ 
+ Result GameArm::parkGate() {
+     status_.phase = HenGamePhase_Parking;
++    if (emulated_) {
++        u32 flags = emulated::HomebrewLaunchFlag_Armed;
++        if (policy_ready_) flags |= emulated::HomebrewLaunchFlag_Package;
++        if (layeredfs_binding_table_) flags |= emulated::HomebrewLaunchFlag_Switch1Game;
++        R_TRY(emulated::setHomebrewLaunch(filesystem_root_, flags));
++        status_.phase = HenGamePhase_WaitingForGame;
++        state_ = State::WaitRequest;
++        return 0;
++    }
+     Result rc = gate_->park();
+     trace_.write(GameTracePoint_GateParked, rc, gate_->diagnosticStep());
+     if (R_FAILED(rc)) {
+@@ -692,7 +713,44 @@ GameArm::InputChoice GameArm::sampleOverrideButton() {
+     return choice;
+ }
+ 
++/// receiveGameMount() for an emulator's FS, which exchanges the code itself
++/// and says which game has mounted its code.
++Result GameArm::receiveEmulatedGameMount() {
++    emulated::HomebrewLaunch launch = {};
++    R_TRY(emulated::getHomebrewLaunch(filesystem_root_, &launch));
++    if (!launch.program_id) {
++        if (!overrideButtonHeld()) state_ = State::OpenPackage;
++        return 0;
++    }
++    if (!active_title_) {
++        active_title_ = launch.program_id;
++        if ((active_title_ >> 56) == 0x01) {
++            state_ = State::WaitProcess;
++        } else if (!policy_ready_) {
++            capture_pending_ = true;
++            capture_attempts_ = 0;
++            capture_next_tick_ = 0;
++            trace_.write(GameTracePoint_FirstLaunchCapture);
++            state_ = State::WaitProcess;
++        } else {
++            status_.mounts = 1;
++            second_mount_deadline_ = armGetSystemTick() + armNsToTicks(SecondMountWaitNs);
++        }
++    }
++    if (state_ == State::WaitRequest) {
++        if (launch.mounts >= 2) {
++            status_.mounts = 2;
++            state_ = State::WaitProcess;
++        } else if (armGetSystemTick() >= second_mount_deadline_) {
++            state_ = State::OpenPackage;
++        }
++    }
++    if (state_ == State::WaitProcess) status_.phase = HenGamePhase_WaitingForProcess;
++    return 0;
++}
++
+ Result GameArm::receiveGameMount() {
++    if (emulated_) return receiveEmulatedGameMount();
+     Result rc = 0;
+     if (!step_started_) {
+         bool ready = false;
+@@ -857,6 +915,7 @@ Result GameArm::waitForProcess() {
+     status_.process_id = pid;
+     // Loader has made the process: its code mounts are done.
+     if (published_homebrew_program_) R_TRY(publishHomebrewProgram(0));
++    if (emulated_) R_TRY(emulated::setHomebrewLaunch(filesystem_root_, 0));
+     if (capture_pending_) {
+         state_ = State::CapturePolicy;
+         return 0;
+@@ -945,7 +1004,7 @@ Result GameArm::pollProcessExit() {
+         return rc;
+     }
+ 
+-    if (!capture_pending_) {
++    if (!capture_pending_ && !emulated_) {
+         ounce::DomainEntry entries[ounce::MaxDomainEntries];
+         u32 count = 0;
+         GameMount final_mount(*memory_, mount_config_);
+diff --git a/hen/source/game_arm.hpp b/hen/source/game_arm.hpp
+index 95c4165..7c7af77 100644
+--- a/hen/source/game_arm.hpp
++++ b/hen/source/game_arm.hpp
+@@ -74,6 +74,8 @@ class GameArm {
+     const ounce::LoaderGateConfig& gateConfig() const { return gate_config_; }
+     const ounce::DomainMountConfig& mountConfig() const { return mount_config_; }
+     Handle readerSession() const { return reader_session_; }
++    /// Whether FS and Loader are an emulator's (emulated_firmware.hpp).
++    bool emulatedFirmware() const { return emulated_; }
+     /// Takes a session with a new RO, before game arming has used the old.
+     Result replaceReaderSession(Handle session);
+     bool started() const { return started_; }
+@@ -121,6 +123,7 @@ class GameArm {
+     bool overrideButtonHeld() const;
+     Result parkGate();
+     Result receiveGameMount();
++    Result receiveEmulatedGameMount();
+     Result waitForProcess();
+     Result capturePolicy();
+     Result pollProcessExit();
+@@ -172,6 +175,7 @@ class GameArm {
+     u64 active_title_ = 0;
+     u8 active_storage_ = 0;
+     bool configured_ = false;
++    bool emulated_ = false;
+     bool bootstrap_restore_pending_ = false;
+     bool allow_bridge_process_ = false;
+     bool handles0_ = false;
+diff --git a/hen/source/hen_reloader.cpp b/hen/source/hen_reloader.cpp
+index cfecfba..471e03d 100644
+--- a/hen/source/hen_reloader.cpp
++++ b/hen/source/hen_reloader.cpp
+@@ -111,6 +111,10 @@ Result HenReloader::handOver(void* context, Service* hen) {
+ /// loaded half with mods and half without. PM can wait for Loader then, so
+ /// nothing here asks it.
+ Result HenReloader::removeLayeredFs(HenLayeredFsCarry* carry, bool* changed) {
++    if (game_.emulatedFirmware()) {
++        return layeredfs_.launchArrived() ? KAIHEN_RESULT_PLUGIN_BUSY
++                                          : layeredfs_.remove(carry, changed);
++    }
+     GameMemory memory(game_.memoryChannel(), game_.readerSession(),
+                       game_.filesystemProcessHandle());
+     R_TRY(memory.begin());
+diff --git a/hen/source/layeredfs_controller.cpp b/hen/source/layeredfs_controller.cpp
+index 55111ed..e29c28a 100644
+--- a/hen/source/layeredfs_controller.cpp
++++ b/hen/source/layeredfs_controller.cpp
+@@ -30,6 +30,7 @@
+ #include "../../layeredfs/storage_bindings.hpp"
+ #include "../../common/sd_writer.hpp"
+ #include "layeredfs_heap_channel.hpp"
++#include "emulated_firmware.hpp"
+ 
+ namespace {
+ 
+@@ -161,6 +162,11 @@ bool LayeredFsController::settled() const {
+ }
+ 
+ void LayeredFsController::retireViews() {
++    if (game_.emulatedFirmware()) {
++        emulated::ModSummary none;
++        if (R_SUCCEEDED(emulated::prepareMods(fs_root_, 0, &none))) overlay_process_id_ = 0;
++        return;
++    }
+     if (!installation_ || !overlay_process_id_) return;
+     const ounce::RetainedMemoryConfig& memory = game_.memoryChannel();
+     for (u32 attempt = 0; attempt < ReloadRetireAttempts; attempt++) {
+@@ -175,6 +181,13 @@ void LayeredFsController::retireViews() {
+ Result LayeredFsController::remove(HenLayeredFsCarry* carry, bool* changed) {
+     *changed = false;
+     *carry = carry_;
++    if (game_.emulatedFirmware() && status_.phase == HenLayeredFsPhase_Ready) {
++        R_TRY(emulated::setLayeredFsEnabled(fs_root_, false));
++        *changed = true;
++        status_.phase = HenLayeredFsPhase_Disabled;
++        status_.disabled_reason = HenLayeredFsDisabledReason_ReloadNeedsRestart;
++        return 0;
++    }
+     if (!installation_) return 0;
+     const ounce::RetainedMemoryConfig& memory = game_.memoryChannel();
+     const Result result = installation_->uninstall(
+@@ -256,7 +269,7 @@ bool LayeredFsController::installing() const {
+ }
+ 
+ void LayeredFsController::retireExitedOverlay() {
+-    if (!installation_ || !overlay_process_id_) return;
++    if ((!installation_ && !game_.emulatedFirmware()) || !overlay_process_id_) return;
+     // A launch that waits for the parked Loader keeps PM from answering.
+     if (game_.holdsLoader()) return;
+     if (status_.phase != HenLayeredFsPhase_Ready &&
+@@ -272,6 +285,10 @@ void LayeredFsController::retireExitedOverlay() {
+         ProcessNotFound)
+         return;
+ 
++    if (game_.emulatedFirmware()) {
++        retireViews();
++        return;
++    }
+     const ounce::RetainedMemoryConfig& memory = game_.memoryChannel();
+     const Result result = installation_->retireLooseSnapshots(
+         memory.storage, memory.pointer_offset, memory.data_offset);
+@@ -288,7 +305,31 @@ void LayeredFsController::retireExitedOverlay() {
+     checkHealth();
+ }
+ 
++/// An emulator's FS scans, composes and publishes the view itself.
++Result LayeredFsController::prepareEmulatedOverlay(u64 program_id) {
++    if (status_.phase != HenLayeredFsPhase_Ready ||
++        !LayeredFs::isApplicationProgramId(program_id))
++        return 0;
++    application_hook_.recordOverlay(OverlayStage_Scan, 0, 0);
++    emulated::ModSummary mods = {};
++    R_TRY(emulated::prepareMods(fs_root_, program_id, &mods));
++    last_folder_id_ = LayeredFs::contentsFolderId(program_id);
++    last_loose_files_ = mods.loose_files;
++    last_has_image_ = mods.has_image != 0;
++    last_image_parts_ = mods.image_parts;
++    last_image_replaces_ = mods.image_replaces != 0;
++    writeStatusFile();
++    if (!mods.loose_files && !mods.has_image) return 0;
++    application_hook_.recordOverlay(
++        OverlayStage_BuildSnapshot, mods.result, mods.loose_files);
++    if (R_FAILED(mods.result)) return mods.result;
++    if (!launch_watchdog_.claimPublication()) return KERNELRESULT(TimedOut);
++    application_hook_.recordOverlay(OverlayStage_Publish, 0, mods.input_files);
++    return 0;
++}
++
+ Result LayeredFsController::prepareApplicationOverlay(u64 program_id) {
++    if (game_.emulatedFirmware()) return prepareEmulatedOverlay(program_id);
+     if (status_.phase != HenLayeredFsPhase_Ready ||
+         !installation_ || !LayeredFs::isApplicationProgramId(program_id))
+         return 0;
+@@ -396,13 +437,8 @@ Result LayeredFsController::openGameRomfs(GameMemory& memory,
+     return result;
+ }
+ 
+-Result LayeredFsController::prepareInstallation() {
+-    if (fs_root_ == INVALID_HANDLE || sm_session_ == INVALID_HANDLE)
+-        return MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
+-    installation_ = new (std::nothrow) LayeredFsInstallation;
+-    if (!installation_)
+-        return MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
+-
++/// Gives RO the SD card for its NRO patches.
++Result LayeredFsController::connectPatchFilesystem() {
+     Handle ro_handle = INVALID_HANDLE;
+     R_TRY(sm_proxy_.openService("ro:dmnt", &ro_handle));
+     serviceCreate(&ro_, ro_handle);
+@@ -417,6 +453,17 @@ Result LayeredFsController::prepareInstallation() {
+     // RO keeps the filesystem that a HEN before a reload gave it.
+     if (patch_result != MAKERESULT(Module_Libnx, LibnxError_AlreadyInitialized))
+         R_TRY(patch_result);
++    return 0;
++}
++
++Result LayeredFsController::prepareInstallation() {
++    if (fs_root_ == INVALID_HANDLE || sm_session_ == INVALID_HANDLE)
++        return MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
++    installation_ = new (std::nothrow) LayeredFsInstallation;
++    if (!installation_)
++        return MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
++
++    R_TRY(connectPatchFilesystem());
+ 
+     Handle ncm_handle = INVALID_HANDLE;
+     R_TRY(sm_proxy_.openService("ncm", &ncm_handle));
+@@ -575,6 +622,19 @@ void LayeredFsController::stepInstallation() {
+             return;
+         }
+         status_.phase = HenLayeredFsPhase_Preparing;
++        if (game_.emulatedFirmware()) {
++            result = launch_watchdog_.start();
++            if (R_SUCCEEDED(result)) result = connectPatchFilesystem();
++            if (R_SUCCEEDED(result))
++                result = emulated::setLayeredFsEnabled(fs_root_, true);
++            if (R_SUCCEEDED(result))
++                result = game_.setLayeredFsBindingTable(emulated::FirmwareTable);
++            if (R_SUCCEEDED(result)) {
++                status_.phase = HenLayeredFsPhase_Ready;
++                writeStatusFile();
++            }
++            break;
++        }
+         result = prepareInstallation();
+         if (R_SUCCEEDED(result))
+             status_.phase = HenLayeredFsPhase_InstallingTail;
+diff --git a/hen/source/layeredfs_controller.hpp b/hen/source/layeredfs_controller.hpp
+index 46a93ae..1ee6f5c 100644
+--- a/hen/source/layeredfs_controller.hpp
++++ b/hen/source/layeredfs_controller.hpp
+@@ -96,12 +96,14 @@ class LayeredFsController {
+     void stepApplicationLaunch();
+     void retireExitedOverlay();
+     Result prepareApplicationOverlay(u64 program_id);
++    Result prepareEmulatedOverlay(u64 program_id);
+     Result openGameRomfs(GameMemory& memory, Service* program_root,
+                          FsStorage* storage);
+ 
+     // Installation
+     bool installing() const;
+     void stepInstallation();
++    Result connectPatchFilesystem();
+     Result prepareInstallation();
+     void failInstallation(Result result);
+     Result publishModuleSettings(u64 binding_table);
+diff --git a/hen/source/plugin_launcher.cpp b/hen/source/plugin_launcher.cpp
+index 0115132..74f4ea9 100644
+--- a/hen/source/plugin_launcher.cpp
++++ b/hen/source/plugin_launcher.cpp
+@@ -19,6 +19,7 @@
+ #include <new>
+ #include <switch/arm/counter.h>
+ #include "plugin_launcher.hpp"
++#include "emulated_firmware.hpp"
+ #include "plugin_image.hpp"
+ #include "../../common/code_mount_request.hpp"
+ #include "../../common/plugin_folder.hpp"
+@@ -403,6 +404,16 @@ void PluginLauncher::launchMain(void* argument) {
+ /// code: the caller ends it without starting it.
+ Result PluginLauncher::launchProcess(u64 program_id, u64* out_process) {
+     mark(HenPluginStage_Launch);
++    if (game_.emulatedFirmware()) {
++        constexpr size_t MountNameLength = sizeof("@Sdcard:") - 1;
++        R_TRY(emulated::setCodePackage(fs_root_, program_id, package_name_ + MountNameLength));
++        LaunchCall call;
++        call.program_id = program_id;
++        launchMain(&call);
++        emulated::setCodePackage(fs_root_, program_id, "");
++        *out_process = call.process;
++        return call.result;
++    }
+     GameMemory memory(game_.memoryChannel(), game_.readerSession(),
+                       game_.filesystemProcessHandle());
+     R_TRY(memory.begin());
+diff --git a/hen/source/server.cpp b/hen/source/server.cpp
+index 8f11f36..e38ab18 100644
+--- a/hen/source/server.cpp
++++ b/hen/source/server.cpp
+@@ -462,6 +462,11 @@ void HenServer::serveControlCommand(const ReceivedRequest& request, CommandReply
+             reply.close_copy_after_send = R_SUCCEEDED(reply.result);
+         }
+         break;
++    case HenControlCommand_ProbeEmulatedFirmware:
++        if (!copies) {
++            reply.result = 0;
++        }
++        break;
+     case HenControlCommand_BeginReload:
+         if (!copies && request.data_size >= sizeof(HenReloadBegin)) {
+             HenReloadBegin begin;
