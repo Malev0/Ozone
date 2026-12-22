@@ -54,6 +54,41 @@ namespace ams::fs {
 
     }
 
+    #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+    namespace {
+
+        /* [STOCK] A Switch 2 has no card commands on IDeviceOperator: the card is reached through */
+        /* storage device manager 3, as the 23.0.1 ns client does (0x1a0cb0).                      */
+        /* [NOT STOCK] Real ncm is not available, so that it does the same is assumed.             */
+        constexpr u8 GameCardStorageDeviceType = 3;
+
+        Result OpenGameCardDeviceManager(sf::SharedPointer<fssrv::sf::IStorageDeviceManager> *out) {
+            auto fsp = impl::GetFileSystemProxyServiceObject();
+
+            sf::SharedPointer<fssrv::sf::IDeviceOperator> device_operator;
+            AMS_FS_R_TRY(fsp->OpenDeviceOperator(std::addressof(device_operator)));
+            AMS_FS_R_TRY(device_operator->OpenStorageDeviceManager(out, GameCardStorageDeviceType));
+            R_SUCCEED();
+        }
+
+    }
+
+    Result GetGameCardHandle(GameCardHandle *out) {
+        sf::SharedPointer<fssrv::sf::IStorageDeviceManager> manager;
+        AMS_FS_R_TRY(OpenGameCardDeviceManager(std::addressof(manager)));
+
+        sf::SharedPointer<fssrv::sf::IStorageDeviceOperator> manager_operator;
+        AMS_FS_R_TRY(manager->OpenOperator(std::addressof(manager_operator)));
+
+        /* Operation 2 is the handle. */
+        u32 handle = 0;
+        s64 size = 0;
+        AMS_FS_R_TRY(manager_operator->OperateOut(std::addressof(size), sf::OutNonSecureBuffer(std::addressof(handle), sizeof(handle)), 2));
+
+        *out = handle;
+        R_SUCCEED();
+    }
+    #else
     Result GetGameCardHandle(GameCardHandle *out) {
         auto fsp = impl::GetFileSystemProxyServiceObject();
 
@@ -68,6 +103,7 @@ namespace ams::fs {
         *out = handle;
         R_SUCCEED();
     }
+    #endif
 
     Result MountGameCardPartition(const char *name, GameCardHandle handle, GameCardPartition partition) {
         auto mount_impl = [=]() -> Result {
@@ -100,6 +136,18 @@ namespace ams::fs {
         R_SUCCEED();
     }
 
+    #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+    /* [STOCK] As above: through storage device manager 3. */
+    bool IsGameCardInserted() {
+        sf::SharedPointer<fssrv::sf::IStorageDeviceManager> manager;
+        AMS_FS_R_ABORT_UNLESS(OpenGameCardDeviceManager(std::addressof(manager)));
+
+        bool inserted;
+        AMS_FS_R_ABORT_UNLESS(manager->IsInserted(std::addressof(inserted)));
+
+        return inserted;
+    }
+    #else
     bool IsGameCardInserted() {
         auto fsp = impl::GetFileSystemProxyServiceObject();
 
@@ -113,6 +161,7 @@ namespace ams::fs {
 
         return inserted;
     }
+    #endif
 
     Result GetGameCardCid(void *dst, size_t size) {
         /* Check pre-conditions. */
