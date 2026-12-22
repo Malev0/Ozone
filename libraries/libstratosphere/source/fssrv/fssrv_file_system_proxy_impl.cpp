@@ -871,6 +871,19 @@ namespace ams::fssrv {
         R_RETURN(emu::GetProgramIdByContentPath(out_program_id.GetPointer(), path.str));
     }
 
+    Result FileSystemProxyImpl::GetProcessEnvironmentSource(ams::sf::Out<u8> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
+        /* Command 660 of Switch 2: 0 for a Switch 1 program and 1 for a Switch 2 one, which ns compares with */
+        /* the platform in its content meta. [NOT STOCK] Stock's way to tell them apart is not known. The     */
+        /* program id is used here, as in our loader: 01... on Switch 1 and 04... on Switch 2.                */
+        AMS_UNUSED(attr);
+        R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
+
+        ncm::ProgramId program_id;
+        R_TRY(emu::GetProgramIdByContentPath(std::addressof(program_id), path.str));
+        *out = (program_id.value >> 56) == 0x04 ? 1 : 0;
+        R_SUCCEED();
+    }
+
     Result FileSystemProxyImpl::GetRightsIdByPath(ams::sf::Out<fs::RightsId> out, const fssrv::sf::FspPath &path) {
         R_UNLESS(emu::IsContentPath(path.str), fs::ResultPathNotFound());
         R_RETURN(emu::GetRightsIdByContentPath(out.GetPointer(), nullptr, path.str));
