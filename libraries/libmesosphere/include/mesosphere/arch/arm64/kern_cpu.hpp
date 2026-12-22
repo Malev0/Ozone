@@ -33,7 +33,8 @@ namespace ams::kern::arch::arm64::cpu {
 #elif defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
     constexpr inline size_t NumCores = 8;
 #elif defined(ATMOSPHERE_BOARD_QEMU_VIRT)
-    constexpr inline size_t NumCores = 4;
+    /* [STOCK] As the console: applications run on cores 0-5, the system on 6 and 7. */
+    constexpr inline size_t NumCores = 8;
 #else
     #error "Unknown Board for cpu::NumCores"
 #endif

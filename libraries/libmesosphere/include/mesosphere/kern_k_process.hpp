@@ -122,6 +122,11 @@ namespace ams::kern {
             util::Atomic<s64>           m_num_ipc_messages;
             util::Atomic<s64>           m_num_ipc_replies;
             util::Atomic<s64>           m_num_ipc_receives;
+            util::Atomic<size_t>        m_remote_memory_usage;
+            util::Atomic<size_t>        m_remote_memory_usage_max;
+        public:
+            /* [S2] How much memory servers may map on behalf of a process. [STOCK] A retail 23.0.1 console reports this to an application. */
+            static constexpr size_t RemoteMemorySize = 96_MB;
         private:
             Result Initialize(const ams::svc::CreateProcessParameter &params);
 
@@ -154,6 +159,27 @@ namespace ams::kern {
             constexpr ams::svc::ProgramId GetProgramId() const { return m_program_id; }
 
             constexpr u64 GetProcessId() const { return m_process_id; }
+
+            size_t GetRemoteMemoryUsageMax() const { return m_remote_memory_usage_max.Load(); }
+
+            bool ReserveRemoteMemory(size_t size) {
+                size_t cur = m_remote_memory_usage.Load();
+                do {
+                    if (size > RemoteMemorySize - cur) {
+                        return false;
+                    }
+                } while (!m_remote_memory_usage.CompareExchangeWeak(cur, cur + size));
+
+                size_t max = m_remote_memory_usage_max.Load();
+                while (max < cur + size && !m_remote_memory_usage_max.CompareExchangeWeak(max, cur + size)) { /* ... */ }
+                return true;
+            }
+
+            void ReleaseRemoteMemory(size_t size) { m_remote_memory_usage.FetchSub(size); }
+
+            /* [S2] A server which may map remote memory has a region to map it in; other processes have none. */
+            /* [NOT STOCK] Where the region lies is unknown: here it is the upper half of the alias region.    */
+            constexpr bool HasRemoteRegion() const { return m_capabilities.IsPermittedSvc(static_cast<svc::SvcId>(0x84)); }
 
             constexpr State GetState() const { return m_state; }
             

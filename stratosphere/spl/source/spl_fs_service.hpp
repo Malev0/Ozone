@@ -17,6 +17,23 @@
 #include <stratosphere.hpp>
 #include "spl_crypto_service.hpp"
 
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+#define AMS_SPL_I_OUNCE_FS_EXTENSION(C, H) \
+    AMS_SF_METHOD_INFO(C, H, 100002, Result, GenerateAesKek,              (sf::Out<spl::AccessKey> out_access_key, spl::KeySource key_source, u32 generation, u32 option),              (out_access_key, key_source, generation, option)) \
+    AMS_SF_METHOD_INFO(C, H, 100003, Result, LoadAesKey,                  (s32 keyslot, spl::AccessKey access_key, spl::KeySource key_source),                                          (keyslot, access_key, key_source))                \
+    AMS_SF_METHOD_INFO(C, H, 100004, Result, GenerateAesKey,              (sf::Out<spl::AesKey> out_key, spl::AccessKey access_key, spl::KeySource key_source),                         (out_key, access_key, key_source))                \
+    AMS_SF_METHOD_INFO(C, H, 100012, Result, GenerateSpecificAesKey,      (sf::Out<spl::AesKey> out_key, spl::KeySource key_source, u32 generation, u32 which),                         (out_key, key_source, generation, which))         \
+    AMS_SF_METHOD_INFO(C, H, 100014, Result, DecryptAesKey,               (sf::Out<spl::AesKey> out_key, spl::KeySource key_source, u32 generation, u32 option),                        (out_key, key_source, generation, option))        \
+    AMS_SF_METHOD_INFO(C, H, 100015, Result, ComputeCtr,                  (const sf::OutNonSecureBuffer &out_buf, s32 keyslot, const sf::InNonSecureBuffer &in_buf, spl::IvCtr iv_ctr), (out_buf, keyslot, in_buf, iv_ctr))               \
+    AMS_SF_METHOD_INFO(C, H, 100019, Result, LoadPreparedAesKey,          (s32 keyslot, spl::AccessKey access_key),                                                                     (keyslot, access_key))                            \
+    AMS_SF_METHOD_INFO(C, H, 100021, Result, AllocateAesKeySlot,          (sf::Out<s32> out_keyslot),                                                                                   (out_keyslot))                                    \
+    AMS_SF_METHOD_INFO(C, H, 100022, Result, DeallocateAesKeySlot,        (s32 keyslot),                                                                                                (keyslot))                                        \
+    AMS_SF_METHOD_INFO(C, H, 100023, Result, GetAesKeySlotAvailableEvent, (sf::OutCopyHandle out_hnd),                                                                                  (out_hnd))
+
+AMS_SF_DEFINE_INTERFACE_WITH_BASE(ams::spl::impl, IOunceFsInterface, ::ams::spl::impl::IOunceGeneralInterface, AMS_SPL_I_OUNCE_FS_EXTENSION, 0x127DDBD1)
+static_assert(ams::spl::impl::OunceEmulatorFsCommandBase == 100000);
+#endif
+
 namespace ams::spl {
 
     class FsService : public CryptoService {

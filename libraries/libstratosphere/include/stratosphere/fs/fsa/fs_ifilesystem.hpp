@@ -31,6 +31,8 @@ namespace ams::fs::fsa {
         UpdateMac                            = 1,
         IsSignedSystemPartitionOnSdCardValid = 2,
         QueryUnpreparedFileInformation       = 3,
+        /* Emulator only: dst[0] is set to whether the entry is a directory with the archive attribute. */
+        IsConcatenationFile                  = 0x100,
     };
 
     class IFileSystem {

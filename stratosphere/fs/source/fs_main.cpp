@@ -57,11 +57,14 @@ namespace ams {
             /*   line 1: system content root, holding <program id>/exefs/...        */
             /*   line 2: SD card root                                               */
             /*   line 3: NAND image (ounce/tools/mknand), optional                  */
+            /*   line 4: the key file, read by spl                                  */
+            /*   line 5: [NOT STOCK] game card image (.xci), optional               */
             constexpr const char ConfigPath[] = "ounce-hostfs.cfg";
 
             constinit char g_system_root[fs::EntryNameLengthMax + 1] = {};
             constinit char g_sd_card_root[fs::EntryNameLengthMax + 1] = {};
             constinit char g_nand_image[fs::EntryNameLengthMax + 1] = {};
+            constinit char g_game_card_image[fs::EntryNameLengthMax + 1] = {};
 
             void ReadLine(char *dst, size_t dst_size, const char *&src, const char *end) {
                 size_t len = 0;
@@ -82,7 +85,7 @@ namespace ams {
                 AMS_ABORT_UNLESS(handle >= 0);
                 ON_SCOPE_EXIT { semihosting::Close(handle); };
 
-                char buf[0x400] = {};
+                char buf[0x1000] = {};
                 const s64 size = std::min<s64>(semihosting::GetLength(handle), sizeof(buf) - 1);
                 AMS_ABORT_UNLESS(size > 0);
                 AMS_ABORT_UNLESS(semihosting::Read(handle, buf, size) == 0);
@@ -92,8 +95,16 @@ namespace ams {
                 ReadLine(g_sd_card_root, sizeof(g_sd_card_root), cur, buf + size);
                 ReadLine(g_nand_image, sizeof(g_nand_image), cur, buf + size);
 
+                /* [NOT STOCK] The card slot's host file, after the key file's line. */
+                char key_file[fs::EntryNameLengthMax + 1];
+                ReadLine(key_file, sizeof(key_file), cur, buf + size);
+                ReadLine(g_game_card_image, sizeof(g_game_card_image), cur, buf + size);
+
                 Log("[fs] host system content: %s\n", g_system_root);
                 Log("[fs] host SD card: %s\n", g_sd_card_root);
+                if (g_game_card_image[0] != 0) {
+                    Log("[fs] host game card image: %s\n", g_game_card_image);
+                }
             }
 
             class HostContentSource final : public fssrv::emu::IContentSource {
@@ -140,7 +151,26 @@ namespace ams {
                         switch (id) {
                             case fs::BisPartitionId::DeviceTreeBlob:    name = "/DeviceTreeBlob.bin"; break;
                             case fs::BisPartitionId::CalibrationBinary: name = "/CalibrationBinary.bin"; break;
+                            case fs::BisPartitionId::UserDataRoot:
+                                /* The whole user area, so its size is our image's (the console's is 255550554112). */
+                                R_RETURN(OpenNandImageFile(out));
+                            case fs::BisPartitionId::User:
+                            case fs::BisPartitionId::System:
+                            case fs::BisPartitionId::SystemProperPartition:
+                                /* FS itself has these mounted, and stock refuses a raw storage over them. */
+                                R_THROW(fs::ResultTargetLocked());
+                            case fs::BisPartitionId::BootConfigAndPackage2Part1:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part2:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part3:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part4:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part5:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part6:
+                            case fs::BisPartitionId::SafeMode:
+                            case fs::BisPartitionId::SystemProperEncryption:
+                                /* Not raw storage ids on Switch 2. */
+                                R_THROW(fs::ResultInvalidArgument());
                             default:
+                                /* This includes the two 32 MiB boot partitions (0 and 10), which our image does not have. */
                                 Log("[fs] OpenBisStorage(%u): raw partition not available\n", static_cast<u32>(id));
                                 R_THROW(fs::ResultPartitionNotFound());
                         }
@@ -156,7 +186,7 @@ namespace ams {
 
                     virtual Result OpenSdCardFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out) override {
                         R_UNLESS(g_sd_card_root[0] != 0, fs::ResultSdCardAccessFailed());
-                        auto fs = fssystem::AllocateShared<HostFileSystem>(g_sd_card_root);
+                        auto fs = fssystem::AllocateShared<HostFileSystem>(g_sd_card_root, true);
                         R_UNLESS(fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
                         *out = std::move(fs);
                         R_SUCCEED();
@@ -165,9 +195,51 @@ namespace ams {
                     virtual Result OpenBisFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::BisPartitionId id) override {
                         R_RETURN(fs::emu::OpenBisFileSystem(out, id));
                     }
+
+                    /* [NOT STOCK] While "<image>.eject" exists the slot is empty. */
+                    virtual bool IsGameCardEjectRequested() override {
+                        char marker[fs::EntryNameLengthMax + 8];
+                        util::TSNPrintf(marker, sizeof(marker), "%s.eject", g_game_card_image);
+                        const s64 handle = semihosting::Open(marker, semihosting::OpenMode_ReadBinary);
+                        if (handle < 0) {
+                            return false;
+                        }
+                        semihosting::Close(handle);
+                        return true;
+                    }
+
+                    /* [NOT STOCK] The card is the host file, opened for reading only. */
+                    virtual Result OpenGameCardImage(std::unique_ptr<fs::fsa::IFile> *out) override {
+                        R_RETURN(OpenHostFile(out, g_game_card_image));
+                    }
             };
 
             constinit util::TypedStorage<HostContentSource> g_content_source = {};
+
+            /* [NOT STOCK] Watches the host for the card being inserted or ejected. A console's card */
+            /* slot raises an interrupt.                                                             */
+            constexpr TimeSpan GameCardPollInterval = TimeSpan::FromSeconds(1);
+
+            os::ThreadType g_game_card_thread;
+            alignas(os::ThreadStackAlignment) constinit u8 g_game_card_thread_stack[16_KB];
+
+            void GameCardThreadFunction(void *) {
+                while (true) {
+                    os::SleepThread(GameCardPollInterval);
+                    fssrv::emu::UpdateGameCardSlot();
+                }
+            }
+
+            /* [NOT STOCK] Without a slot in the configuration, nothing is done. A card whose image is */
+            /* there at boot is in from the start.                                                    */
+            void InitializeGameCardSlot() {
+                if (g_game_card_image[0] == 0) {
+                    return;
+                }
+                fssrv::emu::UpdateGameCardSlot();
+                R_ABORT_UNLESS(os::CreateThread(std::addressof(g_game_card_thread), GameCardThreadFunction, nullptr, g_game_card_thread_stack, sizeof(g_game_card_thread_stack), os::GetThreadPriority(os::GetCurrentThread())));
+                os::StartThread(std::addressof(g_game_card_thread));
+            }
 
             /* Program registry (fsp-pr). */
             constinit util::TypedStorage<fssrv::ProgramRegistryServiceImpl> g_program_registry_service = {};
@@ -189,6 +261,7 @@ namespace ams {
             InitializeNand(g_nand_image);
             util::ConstructAt(g_content_source);
             fssrv::emu::SetContentSource(util::GetPointer(g_content_source));
+            InitializeGameCardSlot();
 
             /* Program registry. */
             util::ConstructAt(g_program_registry_service, fssrv::ProgramRegistryServiceImpl::Configuration{});

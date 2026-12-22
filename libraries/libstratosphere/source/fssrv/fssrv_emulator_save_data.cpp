@@ -25,7 +25,28 @@ namespace ams::fssrv::emu {
             fs::SaveDataSpaceId::System,
             fs::SaveDataSpaceId::User,
             fs::SaveDataSpaceId::SafeMode,
+            fs::SaveDataSpaceId::Temporary,
+            fs::SaveDataSpaceId::SdUser,
         };
+
+        /* Creating saves picks a free id, so only one may be created at a time. */
+        constinit os::SdkRecursiveMutex g_create_mutex;
+
+        constexpr bool HasFixedId(const fs::SaveDataAttribute &attribute) {
+            return attribute.type == fs::SaveDataType::System || attribute.type == fs::SaveDataType::SystemBcat;
+        }
+
+        Result OpenSubDirectory(std::shared_ptr<fs::fsa::IFileSystem> *out, std::shared_ptr<fs::fsa::IFileSystem> &&base, const char *dir) {
+            fs::Path path;
+            R_TRY(path.InitializeWithNormalization(dir));
+            R_TRY(fssystem::EnsureDirectory(base.get(), path));
+
+            auto subdir_fs = fssystem::AllocateShared<fssystem::SubDirectoryFileSystem>(std::move(base));
+            R_UNLESS(subdir_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+            R_TRY(subdir_fs->Initialize(path));
+            *out = std::move(subdir_fs);
+            R_SUCCEED();
+        }
 
         Result GetBisPartition(fs::BisPartitionId *out, fs::SaveDataSpaceId space_id) {
             switch (space_id) {
@@ -34,24 +55,35 @@ namespace ams::fssrv::emu {
                     *out = fs::BisPartitionId::System;
                     R_SUCCEED();
                 case fs::SaveDataSpaceId::User:
+                case fs::SaveDataSpaceId::Temporary:
                     *out = fs::BisPartitionId::User;
                     R_SUCCEED();
                 case fs::SaveDataSpaceId::SafeMode:
                     *out = fs::BisPartitionId::SafeMode;
                     R_SUCCEED();
                 default:
-                    /* TODO FS-REIMPL: SD card and temporary save data spaces. */
                     R_THROW(fs::ResultInvalidSaveDataSpaceId());
             }
         }
 
         Result OpenSpaceFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id) {
-            fs::BisPartitionId partition;
-            R_TRY(GetBisPartition(std::addressof(partition), space_id));
-
             auto *source = GetContentSource();
             R_UNLESS(source != nullptr, fs::ResultPartitionNotFound());
-            R_RETURN(source->OpenBisFileSystem(out, partition));
+
+            std::shared_ptr<fs::fsa::IFileSystem> base;
+            if (space_id == fs::SaveDataSpaceId::SdSystem || space_id == fs::SaveDataSpaceId::SdUser) {
+                R_TRY(source->OpenSdCardFileSystem(std::addressof(base)));
+                R_RETURN(OpenSubDirectory(out, std::move(base), "/Nintendo"));
+            }
+
+            fs::BisPartitionId partition;
+            R_TRY(GetBisPartition(std::addressof(partition), space_id));
+            R_TRY(source->OpenBisFileSystem(std::addressof(base), partition));
+            if (space_id == fs::SaveDataSpaceId::Temporary) {
+                R_RETURN(OpenSubDirectory(out, std::move(base), "/temp"));
+            }
+            *out = std::move(base);
+            R_SUCCEED();
         }
 
         struct Paths {
@@ -105,16 +137,91 @@ namespace ams::fssrv::emu {
             R_RETURN(file->Write(0, std::addressof(extra_data), sizeof(extra_data), fs::WriteOption::Flush));
         }
 
+        /* Looks through a space's saves for one with this attribute. Also gives the first unused id. */
+        Result FindId(bool *out_found, fs::SaveDataId *out, fs::SaveDataId *out_free, fs::fsa::IFileSystem *fs, const fs::SaveDataAttribute &attribute) {
+            *out_found = false;
+            *out_free  = 1;
+
+            fs::Path dir_path;
+            R_TRY(MakePath(std::addressof(dir_path), "/save"));
+
+            std::unique_ptr<fs::fsa::IDirectory> dir;
+            R_TRY_CATCH(fs->OpenDirectory(std::addressof(dir), dir_path, fs::OpenDirectoryMode_Directory)) {
+                R_CATCH(fs::ResultPathNotFound) { R_SUCCEED(); }
+            } R_END_TRY_CATCH;
+
+            while (true) {
+                fs::DirectoryEntry entry;
+                s64 read = 0;
+                R_TRY(dir->Read(std::addressof(read), std::addressof(entry), 1));
+                R_SUCCEED_IF(read == 0);
+
+                char *end = nullptr;
+                const fs::SaveDataId id = std::strtoull(entry.name, std::addressof(end), 16);
+                /* Fixed ids have the top bit set. */
+                if (end == entry.name || *end != '\x00' || (id >> 63) != 0) {
+                    continue;
+                }
+                *out_free = std::max(*out_free, id + 1);
+
+                fs::SaveDataExtraData extra;
+                if (R_SUCCEEDED(ReadExtraData(std::addressof(extra), fs, id)) && extra.attr == attribute) {
+                    *out_found = true;
+                    *out       = id;
+                }
+            }
+        }
+
+        Result ResolveId(fs::SaveDataId *out, fs::fsa::IFileSystem *fs, const fs::SaveDataAttribute &attribute) {
+            if (HasFixedId(attribute)) {
+                *out = attribute.system_save_data_id;
+                R_SUCCEED();
+            }
+
+            bool found;
+            fs::SaveDataId free_id;
+            R_TRY(FindId(std::addressof(found), out, std::addressof(free_id), fs, attribute));
+            R_UNLESS(found, fs::ResultTargetNotFound());
+            R_SUCCEED();
+        }
+
     }
 
-    Result CreateSaveData(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info) {
-        /* TODO FS-REIMPL: save data indexer (account, bcat, device and cache saves). Only system saves, */
-        /* which are addressed by their system save data id, are supported.                          */
-        R_UNLESS(attribute.type == fs::SaveDataType::System || attribute.type == fs::SaveDataType::SystemBcat, fs::ResultInvalidArgument());
-        const fs::SaveDataId save_id = attribute.system_save_data_id;
+    Result GetSaveDataId(fs::SaveDataId *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute) {
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+        R_RETURN(ResolveId(out, fs.get(), attribute));
+    }
+
+    Result OpenSaveDataMetaDirectory(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute) {
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+
+        fs::SaveDataId save_id;
+        R_TRY(ResolveId(std::addressof(save_id), fs.get(), attribute));
+
+        /* A save without extra data does not exist. */
+        fs::SaveDataExtraData extra;
+        R_TRY(ReadExtraData(std::addressof(extra), fs.get(), save_id));
+
+        R_RETURN(OpenSubDirectory(out, std::move(fs), Paths(save_id).meta_dir));
+    }
+
+    Result CreateSaveData(const fs::SaveDataAttribute &attribute, const fs::SaveDataCreationInfo &creation_info, const fs::SaveDataMetaInfo &meta_info) {
+        AMS_LOG("[fs] CreateSaveData(%016" PRIx64 ", type %u, space %u, size 0x%" PRIx64 ")\n", attribute.program_id.value, static_cast<u32>(attribute.type), static_cast<u32>(creation_info.space_id), creation_info.size);
+        std::scoped_lock lk(g_create_mutex);
 
         std::shared_ptr<fs::fsa::IFileSystem> fs;
         R_TRY(OpenSpaceFileSystem(std::addressof(fs), creation_info.space_id));
+
+        fs::SaveDataId save_id = attribute.system_save_data_id;
+        if (!HasFixedId(attribute)) {
+            bool found;
+            fs::SaveDataId existing, free_id;
+            R_TRY(FindId(std::addressof(found), std::addressof(existing), std::addressof(free_id), fs.get(), attribute));
+            R_UNLESS(!found, fs::ResultPathAlreadyExists());
+            save_id = free_id;
+        }
 
         const Paths paths(save_id);
         fs::Path save_path;
@@ -139,15 +246,28 @@ namespace ams::fssrv::emu {
         R_TRY(fs->CreateFile(extra_path, sizeof(extra_data), 0));
         R_TRY(WriteExtraData(fs.get(), save_id, extra_data));
 
+        if (meta_info.type != fs::SaveDataMetaType::None && meta_info.size > 0) {
+            char meta_file[0x50];
+            util::TSNPrintf(meta_file, sizeof(meta_file), "%s/%08x.meta", paths.meta_dir, static_cast<u32>(meta_info.type));
+
+            fs::Path meta_path;
+            R_TRY(MakePath(std::addressof(meta_path), meta_file));
+            R_TRY(fs->CreateFile(meta_path, meta_info.size, 0));
+        }
+
         R_SUCCEED();
     }
 
     Result OpenSaveData(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::SaveDataSpaceId space_id, const fs::SaveDataAttribute &attribute) {
-        R_UNLESS(attribute.type == fs::SaveDataType::System || attribute.type == fs::SaveDataType::SystemBcat, fs::ResultInvalidArgument());
-        const fs::SaveDataId save_id = attribute.system_save_data_id;
-
         std::shared_ptr<fs::fsa::IFileSystem> fs;
         R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+
+        ON_RESULT_FAILURE {
+            AMS_LOG("[fs] OpenSaveData(%016" PRIx64 ", type %u, space %u) failed\n", attribute.program_id.value, static_cast<u32>(attribute.type), static_cast<u32>(space_id));
+        };
+
+        fs::SaveDataId save_id;
+        R_TRY(ResolveId(std::addressof(save_id), fs.get(), attribute));
 
         const Paths paths(save_id);
         fs::Path save_path;
@@ -166,8 +286,9 @@ namespace ams::fssrv::emu {
         auto save_fs = fssystem::AllocateShared<fssystem::DirectorySaveDataFileSystem>(std::move(subdir_fs));
         R_UNLESS(save_fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
 
-        /* System saves are journaled: writes become visible to the next mount only after Commit. */
-        R_TRY(save_fs->Initialize(true, false, true));
+        /* Saves are journaled: writes become visible to the next mount only after Commit. Temporary ones are not. */
+        const bool is_journaled = attribute.type != fs::SaveDataType::Temporary;
+        R_TRY(save_fs->Initialize(is_journaled, false, is_journaled));
 
         *out = std::move(save_fs);
         R_SUCCEED();
@@ -245,6 +366,31 @@ namespace ams::fssrv::emu {
         extra.available_size = available_size;
         extra.journal_size   = journal_size;
         R_RETURN(WriteExtraData(fs.get(), save_id, extra));
+    }
+
+    Result GetFreeSpaceSizeForSaveData(s64 *out, fs::SaveDataSpaceId space_id) {
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        switch (space_id) {
+            case fs::SaveDataSpaceId::SdSystem:
+            case fs::SaveDataSpaceId::SdUser:
+                {
+                    auto *source = GetContentSource();
+                    R_UNLESS(source != nullptr, fs::ResultSdCardAccessFailed());
+                    R_TRY(source->OpenSdCardFileSystem(std::addressof(fs)));
+                }
+                break;
+            case fs::SaveDataSpaceId::Temporary:
+                /* Temporary storage is on the User partition: a console reports the same space for both. */
+                R_TRY(OpenSpaceFileSystem(std::addressof(fs), fs::SaveDataSpaceId::User));
+                break;
+            default:
+                R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+                break;
+        }
+
+        fs::Path root;
+        R_TRY(MakePath(std::addressof(root), "/"));
+        R_RETURN(fs->GetFreeSpaceSize(out, root));
     }
 
     Result FindSaveData(s64 *out_count, fs::SaveDataInfo *out, size_t max_count, fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter, s64 skip) {

@@ -944,8 +944,7 @@ namespace ams::kern {
                                 /* TODO: Implement eventually */
                                 MESOSPHERE_UNIMPLEMENTED();
                                 #else
-                                /* TODO: How does this work with non-4 cpu count? */
-                                static_assert(cpu::NumCores <= 4);
+                                /* [NOT STOCK] The event has room for four cores; the threads of the others are not reported. */
 
                                 MESOSPHERE_ASSERT(info->info.exception.exception_data_count == cpu::NumCores);
                                 out->info.exception.specific.debugger_break.active_thread_ids[0] = info->info.exception.exception_data[0];

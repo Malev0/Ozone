@@ -24,7 +24,7 @@
 /* Switch 2's spl: general interface (SwitchBrew "[S2]" table, matching libnx-ounce):             */
 /*   0 GenerateRandomBytes, 1 GetConfig, 2 unknown, 3 IsDevelopment, 4 unknown, 5 GetConfigWithBuffer. */
 /* SetConfig, ModularExponentiate and the boot reason commands are no longer on spl: (where they went  */
-/* on Switch 2 is unknown), so they are not exposed here. TODO: 2, 4 and 5.                          */
+/* on Switch 2 is unknown), so they are not exposed here. The spl module itself adds 2, 4 and 5.     */
 #define AMS_SPL_I_GENERAL_INTERFACE_INTERFACE_INFO(C, H)                                                                     \
     AMS_SF_METHOD_INFO(C, H,  0, Result, GenerateRandomBytes, (const sf::OutPointerBuffer &out),  (out))                    \
     AMS_SF_METHOD_INFO(C, H,  1, Result, GetConfig,           (sf::Out<u64> out, u32 which),      (out, which))             \

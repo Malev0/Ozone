@@ -29,6 +29,7 @@ namespace ams::spl::impl {
 #define AMS_SPL_I_OUNCE_GENERAL_EXTENSION(C, H) \
     AMS_SF_METHOD_INFO(C, H, 2, Result, GetDeviceId, (sf::Out<spl::impl::OunceDeviceId> out), (out)) \
     AMS_SF_METHOD_INFO(C, H, 4, Result, GetCommand4Value, (sf::Out<u32> out), (out)) \
+    AMS_SF_METHOD_INFO(C, H, 5, Result, GetConfigWithBuffer, (const sf::OutPointerBuffer &out, u32 which), (out, which)) \
     AMS_SF_METHOD_INFO(C, H, 2002, Result, GcUnknown2002, (const sf::OutPointerBuffer &out, const sf::InPointerBuffer &in1, const sf::InPointerBuffer &in2, const sf::InPointerBuffer &in3, u32 value), (out, in1, in2, in3, value)) \
     AMS_SF_METHOD_INFO(C, H, 6000, Result, NvUnknown6000, (u32 engine), (engine)) \
     AMS_SF_METHOD_INFO(C, H, 6002, Result, NvUnknown6002, (), ())
@@ -77,6 +78,16 @@ namespace ams::spl {
             Result GetCommand4Value(sf::Out<u32> out) {
                 /* The documented retail reply is normally zero. */
                 out.SetValue(0);
+                R_SUCCEED();
+            }
+
+            /* GetConfig, with the value at the start of a zero-filled buffer. */
+            Result GetConfigWithBuffer(const sf::OutPointerBuffer &out, u32 which) {
+                u64 value = 0;
+                R_TRY(m_manager.GetConfig(std::addressof(value), static_cast<spl::ConfigItem>(which)));
+
+                std::memset(out.GetPointer(), 0, out.GetSize());
+                std::memcpy(out.GetPointer(), std::addressof(value), std::min(out.GetSize(), sizeof(value)));
                 R_SUCCEED();
             }
 

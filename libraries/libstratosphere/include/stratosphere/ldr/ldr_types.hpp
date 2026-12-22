@@ -141,7 +141,10 @@ namespace ams::ldr {
                 u32 rw_compressed_size;
             };
         };
-        u8 reserved_6C[0x34];
+        u8 reserved_6C[0x1C];
+        u32 embedded_offset; /* The "SDK MW+..." names, relative to .rodata. */
+        u32 embedded_size;
+        u8 reserved_90[0x10];
         union {
             u8 segment_hashes[Segment_Count][crypto::Sha256Generator::HashSize];
             struct {

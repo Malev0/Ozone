@@ -41,16 +41,24 @@ namespace ams::ldr {
     }
 
     Result ScopedCodeMount::Initialize(const ncm::ProgramLocation &loc, const ldr::ProgramAttributes &attrs) {
-        /* Capture override status, if necessary. */
-        this->EnsureOverrideStatus(loc);
-        AMS_ABORT_UNLESS(m_has_status);
-
         /* Get the content path. */
         char content_path[fs::EntryNameLengthMax + 1];
         R_TRY(GetProgramPath(content_path, sizeof(content_path), loc, attrs));
 
         /* Get the content attributes. */
         const auto content_attributes = attrs.content_attributes;
+
+        #if defined(AMS_LDR_STOCK_BEHAVIOR)
+        /* Stock loader mounts the program's code and nothing else. */
+        m_override_status = {};
+        m_has_status      = true;
+        R_TRY(fs::MountCode(std::addressof(m_base_code_verification_data), m_base_path, content_path, content_attributes, loc.program_id, static_cast<ncm::StorageId>(loc.storage_id)));
+        m_mounted_code = true;
+        R_SUCCEED();
+        #else
+        /* Capture override status, if necessary. */
+        this->EnsureOverrideStatus(loc);
+        AMS_ABORT_UNLESS(m_has_status);
 
         /* Mount the atmosphere code file system. */
         R_TRY(fs::MountCodeForAtmosphereWithRedirection(std::addressof(m_ams_code_verification_data), m_ams_path, content_path, content_attributes, loc.program_id, static_cast<ncm::StorageId>(loc.storage_id), m_override_status.IsHbl(), m_override_status.IsProgramSpecific()));
@@ -66,6 +74,7 @@ namespace ams::ldr {
         }
 
         R_SUCCEED();
+        #endif
     }
 
     void ScopedCodeMount::EnsureOverrideStatus(const ncm::ProgramLocation &loc) {
@@ -143,6 +152,7 @@ namespace ams::ldr {
         R_SUCCEED();
     }
 
+    #if !defined(AMS_LDR_STOCK_BEHAVIOR)
     Result RedirectHtmlDocumentPathForHbl(const ncm::ProgramLocation &loc) {
         lr::Path path;
 
@@ -159,5 +169,6 @@ namespace ams::ldr {
 
         R_SUCCEED();
     }
+    #endif
 
 }

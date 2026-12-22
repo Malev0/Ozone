@@ -18,6 +18,7 @@
 #include "ldr_content_management.hpp"
 #include "ldr_development_manager.hpp"
 #include "ldr_meta.hpp"
+#include "ldr_stock.hpp"
 
 namespace ams::ldr {
 
@@ -99,6 +100,52 @@ namespace ams::ldr {
 
             R_SUCCEED();
         }
+
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        /* Switch 1 programs have an ACID with a 0x100-byte signature and modulus, Switch 2 programs one with 0x180. */
+        /* [NOT STOCK] Stock's way of reading both is unknown. Here a Switch 1 ACID is told by where its magic is,    */
+        /* and is widened in the buffer to the Switch 2 layout, so that the rest of the loader sees only one.         */
+        Result ConvertNxAcid(Npdm *npdm, s64 *npdm_size) {
+            constexpr size_t NxSignatureSize = 0x100;
+            constexpr size_t NxAcidSize      = 2 * NxSignatureSize + (sizeof(Acid) - 2 * Acid::SignatureSize);
+            constexpr size_t FieldGrowth     = Acid::SignatureSize - NxSignatureSize;
+            constexpr size_t Growth          = 2 * FieldGrowth;
+
+            /* Check that this is a Switch 1 ACID. */
+            const size_t size = static_cast<size_t>(*npdm_size);
+            R_TRY(ValidateSubregion(sizeof(Npdm), size, npdm->acid_offset, npdm->acid_size, NxAcidSize));
+
+            u8 * const buffer = reinterpret_cast<u8 *>(npdm);
+            u8 * const start  = buffer + npdm->acid_offset;
+
+            u32 magic;
+            std::memcpy(std::addressof(magic), start + 2 * NxSignatureSize, sizeof(magic));
+            R_SUCCEED_IF(magic != Acid::Magic);
+
+            /* Move everything after the signature and the modulus up, then the modulus, and clear the gaps. */
+            R_UNLESS(size + Growth <= MetaCacheBufferSize, ldr::ResultMetaOverflow());
+            const size_t rest = npdm->acid_offset + 2 * NxSignatureSize;
+            std::memmove(buffer + rest + Growth, buffer + rest, size - rest);
+            std::memmove(start + Acid::SignatureSize, start + NxSignatureSize, NxSignatureSize);
+            std::memset(start + NxSignatureSize, 0, FieldGrowth);
+            std::memset(start + Acid::SignatureSize + NxSignatureSize, 0, FieldGrowth);
+
+            /* Adjust the offsets. */
+            Acid *acid = reinterpret_cast<Acid *>(start);
+            acid->size       += FieldGrowth;
+            acid->fac_offset += Growth;
+            acid->sac_offset += Growth;
+            acid->kac_offset += Growth;
+
+            if (npdm->aci_offset > npdm->acid_offset) {
+                npdm->aci_offset += Growth;
+            }
+            npdm->acid_size += Growth;
+            *npdm_size      += Growth;
+
+            R_SUCCEED();
+        }
+        #endif
 
         Result ValidateAcid(const Acid *acid, size_t size) {
             /* Validate magic. */
@@ -215,6 +262,9 @@ namespace ams::ldr {
                 Meta *meta = std::addressof(cache->meta);
 
                 Npdm *npdm = reinterpret_cast<Npdm *>(cache->buffer);
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                R_TRY(ConvertNxAcid(npdm, std::addressof(npdm_size)));
+                #endif
                 R_TRY(ValidateNpdm(npdm, npdm_size));
 
                 Acid *acid = reinterpret_cast<Acid *>(cache->buffer + npdm->acid_offset);
@@ -241,6 +291,36 @@ namespace ams::ldr {
             R_SUCCEED();
         }
 
+        #if defined(AMS_LDR_STOCK_BEHAVIOR)
+        Result MetaLoader::LoadMeta(Meta *out_meta, const ncm::ProgramLocation &loc, const cfg::OverrideStatus &status, ncm::ContentMetaPlatform platform, bool unk_unused, const char *ams_path, const char *sd_or_base_path, const char *base_path) {
+            AMS_UNUSED(ams_path, sd_or_base_path);
+
+            /* Set the cached program id back to zero. */
+            m_cached_program_id = {};
+
+            /* Load the program's own meta. Unlike Atmosphere, the program ids in it are not rewritten, */
+            /* so the program id range in the ACID is really enforced (see ValidateMeta).               */
+            fs::FileHandle file;
+            R_TRY(fs::OpenFile(std::addressof(file), base_path, fs::OpenMode_Read));
+            {
+                ON_SCOPE_EXIT { fs::CloseFile(file); };
+                R_TRY(LoadMetaFromFile(file, std::addressof(m_meta_cache)));
+            }
+            Meta *meta = std::addressof(m_meta_cache.meta);
+            R_TRY(ValidateAcidSignature(meta, platform, unk_unused));
+
+            /* Pre-process the capabilities. */
+            PreProcessCapability(static_cast<util::BitPack32 *>(meta->acid_kac), meta->acid->kac_size / sizeof(util::BitPack32));
+            PreProcessCapability(static_cast<util::BitPack32 *>(meta->aci_kac),  meta->aci->kac_size  / sizeof(util::BitPack32));
+
+            /* Set output. */
+            m_cached_program_id = loc.program_id;
+            m_cached_override_status = status;
+            *out_meta = *meta;
+
+            R_SUCCEED();
+        }
+        #else
         Result MetaLoader::LoadMeta(Meta *out_meta, const ncm::ProgramLocation &loc, const cfg::OverrideStatus &status, ncm::ContentMetaPlatform platform, bool unk_unused, const char *ams_path, const char *sd_or_base_path, const char *base_path) {
             /* Set the cached program id back to zero. */
             m_cached_program_id = {};
@@ -333,6 +413,7 @@ namespace ams::ldr {
 
             R_SUCCEED();
         }
+        #endif
 
         Result MetaLoader::LoadMetaFromCache(Meta *out_meta, const ncm::ProgramLocation &loc, const cfg::OverrideStatus &status, ncm::ContentMetaPlatform platform, const char *ams_path, const char *sd_or_base_path, const char *base_path) {
             if (m_cached_program_id != loc.program_id || m_cached_override_status != status) {

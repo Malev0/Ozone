@@ -16,6 +16,8 @@
 #include <stratosphere.hpp>
 #include "ldr_patcher.hpp"
 
+#if !defined(AMS_LDR_STOCK_BEHAVIOR)
+
 namespace ams::ldr {
 
     namespace {
@@ -32,10 +34,6 @@ namespace ams::ldr {
 
         constinit os::SdkMutex g_ldr_sd_lock;
         constinit bool g_mounted_sd;
-
-        constinit os::SdkMutex g_embedded_patch_lock;
-        constinit bool g_got_embedded_patch_settings;
-        constinit bool g_force_enable_usb30;
 
         bool EnsureSdCardMounted() {
             std::scoped_lock lk(g_ldr_sd_lock);
@@ -54,6 +52,11 @@ namespace ams::ldr {
 
             return (g_mounted_sd = true);
         }
+
+        #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        constinit os::SdkMutex g_embedded_patch_lock;
+        constinit bool g_got_embedded_patch_settings;
+        constinit bool g_force_enable_usb30;
 
         bool IsUsb30ForceEnabled() {
             std::scoped_lock lk(g_embedded_patch_lock);
@@ -110,6 +113,7 @@ namespace ams::ldr {
         #include "ldr_embedded_usb_patches.inc"
         #include "ldr_embedded_am_patches.inc"
         #include "ldr_embedded_web_patches.inc"
+        #endif
 
     }
 
@@ -136,6 +140,7 @@ namespace ams::ldr {
         ams::patcher::LocateAndApplyIpsPatchesToModule(LoaderSdMountName, NsoPatchesDirectory, NsoPatchesProtectedSize, NsoPatchesProtectedOffset, std::addressof(module_id), reinterpret_cast<u8 *>(mapped_nso), mapped_size);
     }
 
+    #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
     /* Apply embedded patches. */
     void ApplyEmbeddedPatchesToModule(const u8 *module_id_data, uintptr_t mapped_nso, size_t mapped_size) {
         /* Make module id. */
@@ -179,5 +184,8 @@ namespace ams::ldr {
             }
         }
     }
+    #endif
 
 }
+
+#endif

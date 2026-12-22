@@ -132,7 +132,13 @@ namespace ams::pm::impl {
             /* Get Program Info. */
             ldr::ProgramInfo program_info;
             cfg::OverrideStatus override_status;
+            #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+            /* Stock pm has no override status: use the official loader commands. */
+            override_status = {};
+            R_TRY(ldr::pm::GetProgramInfo(std::addressof(program_info), loc, attrs.program_attrs));
+            #else
             R_TRY(ldr::pm::AtmosphereGetProgramInfo(std::addressof(program_info), std::addressof(override_status), loc, attrs.program_attrs));
+            #endif
             const bool is_application = (program_info.flags & ldr::ProgramInfoFlag_ApplicationTypeMask) == ldr::ProgramInfoFlag_Application;
             const bool allow_debug    = (program_info.flags & ldr::ProgramInfoFlag_AllowDebug) || hos::GetVersion() < hos::Version_2_0_0;
 
@@ -147,7 +153,11 @@ namespace ams::pm::impl {
             ldr::PinId pin_id;
             {
                 /* Pin the program with loader. */
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                R_TRY(ldr::pm::PinProgram(std::addressof(pin_id), fixed_location));
+                #else
                 R_TRY(ldr::pm::AtmospherePinProgram(std::addressof(pin_id), fixed_location, override_status));
+                #endif
 
                 /* If we fail after now, unpin. */
                 ON_RESULT_FAILURE { R_DISCARD(ldr::pm::UnpinProgram(pin_id)); };
@@ -170,10 +180,15 @@ namespace ams::pm::impl {
                 R_TRY(mitm::pm::PrepareLaunchProgram(std::addressof(mitm_boost_size), program_info.program_id, override_status, is_application));
                 #endif
 
+                #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                /* The mitm boost slot is Atmosphere's. On Ounce it holds the start-up unsafe reserve (see pm_spec.cpp), which this must not clear. */
                 if (mitm_boost_size > 0 || is_application) {
                     R_ABORT_UNLESS(BoostSystemMemoryResourceLimitForMitm(mitm_boost_size));
                 }
                 ON_RESULT_FAILURE_2 { if (mitm_boost_size > 0 || is_application) { R_ABORT_UNLESS(BoostSystemMemoryResourceLimitForMitm(0)); } };
+                #else
+                AMS_UNUSED(mitm_boost_size);
+                #endif
 
                 /* Ensure resources are available. */
                 WaitResourceAvailable(std::addressof(program_info));
@@ -451,6 +466,7 @@ namespace ams::pm::impl {
         R_THROW(pm::ResultProcessNotFound());
     }
 
+    #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
     Result AtmosphereGetProcessInfo(os::NativeHandle *out_process_handle, ncm::ProgramLocation *out_loc, cfg::OverrideStatus *out_status, os::ProcessId process_id) {
         auto list = GetProcessList();
 
@@ -462,6 +478,7 @@ namespace ams::pm::impl {
         *out_status = process_info->GetOverrideStatus();
         R_SUCCEED();
     }
+    #endif
 
     /* Hook API. */
     Result HookToCreateProcess(os::NativeHandle *out_hook, ncm::ProgramId program_id) {

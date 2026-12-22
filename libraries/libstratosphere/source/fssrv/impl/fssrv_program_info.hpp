@@ -15,6 +15,7 @@
  */
 #pragma once
 #include <stratosphere.hpp>
+#include <stratosphere/fssrv/impl/fssrv_access_control.hpp>
 
 namespace ams::fssrv::impl {
 
@@ -23,14 +24,11 @@ namespace ams::fssrv::impl {
             u64 m_process_id;
             ncm::ProgramId m_program_id;
             ncm::StorageId m_storage_id;
-            /* TODO: AccessControl m_access_control; */
+            AccessControl m_access_control;
         public:
-            ProgramInfo(u64 process_id, u64 program_id, u8 storage_id, const void *data, s64 data_size, const void *desc, s64 desc_size) : m_process_id(process_id) /* TODO: m_access_control */ {
+            ProgramInfo(u64 process_id, u64 program_id, u8 storage_id, const void *data, s64 data_size, const void *desc, s64 desc_size) : m_process_id(process_id), m_access_control(data, data_size, desc, desc_size) {
                 m_program_id.value = program_id;
                 m_storage_id       = static_cast<ncm::StorageId>(storage_id);
-
-                /* TODO */
-                AMS_UNUSED(data, data_size, desc, desc_size);
             }
 
             bool Contains(u64 process_id) const { return m_process_id == process_id; }
@@ -38,12 +36,12 @@ namespace ams::fssrv::impl {
             ncm::ProgramId GetProgramId() const { return m_program_id; }
             u64 GetProgramIdValue() const { return m_program_id.value; }
             ncm::StorageId GetStorageId() const { return m_storage_id; }
+            const AccessControl *GetAccessControl() const { return std::addressof(m_access_control); }
         public:
             static std::shared_ptr<ProgramInfo> GetProgramInfoForInitialProcess();
         private:
-            ProgramInfo(const void *data, s64 data_size, const void *desc, s64 desc_size) : m_process_id(os::InvalidProcessId), m_program_id(ncm::InvalidProgramId), m_storage_id(static_cast<ncm::StorageId>(0)) /* TODO: m_access_control */ {
-                /* TODO */
-                AMS_UNUSED(data, data_size, desc, desc_size);
+            ProgramInfo(const void *data, s64 data_size, const void *desc, s64 desc_size) : m_process_id(os::InvalidProcessId), m_program_id(ncm::InvalidProgramId), m_storage_id(static_cast<ncm::StorageId>(0)), m_access_control(data, data_size, desc, desc_size) {
+                /* ... */
             }
     };
 

@@ -16,6 +16,9 @@
 #pragma once
 #include <stratosphere.hpp>
 
+/* Only Atmosphere keeps this record: stock loader has no HasLaunchedBootProgram. */
+#if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+
 namespace ams::ldr {
 
     /* Launch Record API. */
@@ -23,3 +26,5 @@ namespace ams::ldr {
     void SetLaunchedBootProgram(ncm::ProgramId program_id);
 
 }
+
+#endif

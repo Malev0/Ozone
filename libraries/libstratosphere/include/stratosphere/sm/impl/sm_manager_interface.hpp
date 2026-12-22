@@ -19,11 +19,19 @@
 #include <stratosphere/sm/sm_types.hpp>
 #include <stratosphere/tipc.hpp>
 
-#define AMS_SM_I_MANAGER_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                                                                                       \
-    AMS_TIPC_METHOD_INFO(C, H,     0, Result, RegisterProcess,           (os::ProcessId process_id, const tipc::InBuffer acid_sac, const tipc::InBuffer aci_sac),                                                                 (process_id, acid_sac, aci_sac))                              \
-    AMS_TIPC_METHOD_INFO(C, H,     1, Result, UnregisterProcess,         (os::ProcessId process_id),                                                                                                                              (process_id))                                                 \
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+/* Stock sm:m has none of the Atmosphere commands. */
+#define AMS_SM_I_MANAGER_ATMOSPHERE_EXTENSIONS(C, H)
+#else
+#define AMS_SM_I_MANAGER_ATMOSPHERE_EXTENSIONS(C, H) \
     AMS_TIPC_METHOD_INFO(C, H, 65000, void,   AtmosphereEndInitDefers,   (),                                                                                                                                                      ())                                                           \
     AMS_TIPC_METHOD_INFO(C, H, 65001, void,   AtmosphereHasMitm,         (tipc::Out<bool> out, sm::ServiceName service),                                                                                                          (out, service))                                               \
     AMS_TIPC_METHOD_INFO(C, H, 65002, Result, AtmosphereRegisterProcess, (os::ProcessId process_id, ncm::ProgramId program_id, cfg::OverrideStatus override_status, const tipc::InBuffer acid_sac, const tipc::InBuffer aci_sac), (process_id, program_id, override_status, acid_sac, aci_sac))
+#endif
+
+#define AMS_SM_I_MANAGER_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                                                                                       \
+    AMS_TIPC_METHOD_INFO(C, H,     0, Result, RegisterProcess,           (os::ProcessId process_id, const tipc::InBuffer acid_sac, const tipc::InBuffer aci_sac),                                                                 (process_id, acid_sac, aci_sac))                              \
+    AMS_TIPC_METHOD_INFO(C, H,     1, Result, UnregisterProcess,         (os::ProcessId process_id),                                                                                                                              (process_id))                                                 \
+    AMS_SM_I_MANAGER_ATMOSPHERE_EXTENSIONS(C, H)
 
 AMS_TIPC_DEFINE_INTERFACE(ams::sm::impl, IManagerInterface, AMS_SM_I_MANAGER_INTERFACE_INTERFACE_INFO)

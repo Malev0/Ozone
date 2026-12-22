@@ -224,6 +224,54 @@ namespace ams::fs::emu {
                 }
         };
 
+        class NandImageFile final : public fs::fsa::IFile, public fs::impl::Newable {
+            private:
+                s64 m_size;
+            public:
+                explicit NandImageFile(s64 size) : m_size(size) { /* ... */ }
+            private:
+                virtual Result DoRead(size_t *out, s64 offset, void *buffer, size_t size, const fs::ReadOption &option) override {
+                    size_t read_size = 0;
+                    R_TRY(this->DryRead(std::addressof(read_size), offset, size, option, fs::OpenMode_Read));
+
+                    if (read_size > 0) {
+                        /* The FAT volumes seek and read through the same handle. */
+                        std::scoped_lock lk(g_fat_mutex);
+                        R_UNLESS(ReadImage(offset, buffer, read_size), fs::ResultUnexpectedInLocalFileSystemE());
+                    }
+                    *out = read_size;
+                    R_SUCCEED();
+                }
+
+                virtual Result DoGetSize(s64 *out) override {
+                    *out = m_size;
+                    R_SUCCEED();
+                }
+
+                virtual Result DoFlush() override {
+                    R_SUCCEED();
+                }
+
+                virtual Result DoWrite(s64 offset, const void *buffer, size_t size, const fs::WriteOption &option) override {
+                    AMS_UNUSED(offset, buffer, size, option);
+                    R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+                }
+
+                virtual Result DoSetSize(s64 size) override {
+                    AMS_UNUSED(size);
+                    R_THROW(fs::ResultUnsupportedWriteForReadOnlyFileSystem());
+                }
+
+                virtual Result DoOperateRange(void *dst, size_t dst_size, fs::OperationId op_id, s64 offset, s64 size, const void *src, size_t src_size) override {
+                    AMS_UNUSED(dst, dst_size, op_id, offset, size, src, src_size);
+                    R_THROW(fs::ResultUnsupportedOperateRangeForFileServiceObjectAdapter());
+                }
+            public:
+                virtual sf::cmif::DomainObjectId GetDomainObjectId() const override {
+                    return sf::cmif::InvalidDomainObjectId;
+                }
+        };
+
         class FatDirectory final : public fs::fsa::IDirectory, public fs::impl::Newable {
             private:
                 DIR m_dir;
@@ -461,6 +509,29 @@ namespace ams::fs::emu {
                     R_SUCCEED();
                 }
 
+                virtual Result DoQueryEntry(char *dst, size_t dst_size, const char *src, size_t src_size, fs::fsa::QueryId query, const fs::Path &path) override {
+                    AMS_UNUSED(src, src_size);
+
+                    /* Concatenation files are directories with the archive attribute (see fssystem::ConcatenationFileSystem). */
+                    R_UNLESS(query == fs::fsa::QueryId::SetConcatenationFileAttribute || query == fs::fsa::QueryId::IsConcatenationFile, fs::ResultNotImplemented());
+
+                    char fat_path[fs::EntryNameLengthMax + 1];
+                    R_TRY(this->MakeFatPath(fat_path, sizeof(fat_path), path));
+
+                    std::scoped_lock lk(g_fat_mutex);
+                    FILINFO info;
+                    R_TRY(ConvertFatResult(f_stat(fat_path, std::addressof(info))));
+                    R_UNLESS((info.fattrib & AM_DIR) != 0, fs::ResultPathNotFound());
+
+                    if (query == fs::fsa::QueryId::IsConcatenationFile) {
+                        R_UNLESS(dst != nullptr && dst_size >= 1, fs::ResultInvalidArgument());
+                        dst[0] = (info.fattrib & AM_ARC) ? 1 : 0;
+                        R_SUCCEED();
+                    }
+
+                    R_RETURN(ConvertFatResult(f_chmod(fat_path, AM_ARC, AM_ARC)));
+                }
+
                 virtual Result DoCommit() override {
                     R_SUCCEED();
                 }
@@ -507,6 +578,18 @@ namespace ams::fs::emu {
 
     bool IsNandAvailable() {
         return g_image_handle >= 0;
+    }
+
+    Result OpenNandImageFile(std::unique_ptr<fs::fsa::IFile> *out) {
+        R_UNLESS(IsNandAvailable(), fs::ResultPartitionNotFound());
+
+        const s64 size = semihosting::GetLength(g_image_handle);
+        R_UNLESS(size > 0, fs::ResultPartitionNotFound());
+
+        auto file = std::make_unique<NandImageFile>(size);
+        R_UNLESS(file != nullptr, fs::ResultAllocationMemoryFailedInFatFileSystemA());
+        *out = std::move(file);
+        R_SUCCEED();
     }
 
     Result OpenBisFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::BisPartitionId id) {

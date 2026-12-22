@@ -68,6 +68,7 @@ namespace ams::ncm {
         R_DEFINE_ERROR_RESULT(BuiltInSystemContentMetaDatabaseNotActive,    262);
         R_DEFINE_ERROR_RESULT(BuiltInUserContentMetaDatabaseNotActive,      263);
         R_DEFINE_ERROR_RESULT(SdCardContentMetaDatabaseNotActive,           264);
+        R_DEFINE_ERROR_RESULT(HostContentMetaDatabaseNotActive,             265);
         R_DEFINE_ERROR_RESULT(UnknownContentMetaDatabaseNotActive,          268);
 
     R_DEFINE_ERROR_RANGE(InstallTaskCancelled, 290, 299);

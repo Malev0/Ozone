@@ -41,7 +41,10 @@ namespace ams::bpmpmr {
     struct ClkrstStateEntry {
         u32 device_code;
         u32 clock_rate;
-        u32 flags; /* bit 0 clock, bit 1 power, bit 2 reset asserted. Layout not yet confirmed. */
+        bool clock_enabled;
+        bool power_enabled;
+        bool reset_asserted;
+        u8 reserved;
         u32 minimum_voltage_clock_rate;
     };
     static_assert(sizeof(ClkrstStateEntry) == 0x10);

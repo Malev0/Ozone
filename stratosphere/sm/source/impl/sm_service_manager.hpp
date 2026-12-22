@@ -34,14 +34,16 @@ namespace ams::sm::impl {
     Result UnregisterProcess(os::ProcessId process_id);
 
     /* Service management. */
-    Result HasService(bool *out, ServiceName service);
-    Result WaitService(ServiceName service);
     Result GetServiceHandle(os::NativeHandle *out, os::ProcessId process_id, ServiceName service);
     Result RegisterService(os::NativeHandle *out, os::ProcessId process_id, ServiceName service, size_t max_sessions, bool is_light, ServiceSpaceSet spaces = ServiceSpaceSet::Default);
     Result RegisterServiceForSelf(os::NativeHandle *out, ServiceName service, size_t max_sessions);
     Result UnregisterService(os::ProcessId process_id, ServiceName service, ServiceSpaceSet spaces = ServiceSpaceSet::Default);
 
-    /* Mitm extensions. */
+    /* Atmosphere extensions, which stock sm does not have. */
+    #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+    Result HasService(bool *out, ServiceName service);
+    Result WaitService(ServiceName service);
+
     Result HasMitm(bool *out, ServiceName service);
     Result WaitMitm(ServiceName service);
     Result InstallMitm(os::NativeHandle *out, os::NativeHandle *out_query, os::ProcessId process_id, ServiceName service);
@@ -53,4 +55,5 @@ namespace ams::sm::impl {
     /* Deferral extension (works around FS bug). */
     Result EndInitialDefers();
 
+    #endif
 }

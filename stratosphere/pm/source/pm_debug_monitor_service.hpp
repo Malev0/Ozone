@@ -31,9 +31,11 @@ namespace ams::pm {
             Result ClearHook(u32 which);
             Result GetProgramId(sf::Out<ncm::ProgramId> out, os::ProcessId process_id);
 
+            #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             /* Atmosphere extension commands. */
             Result AtmosphereGetProcessInfo(sf::OutCopyHandle out_process_handle, sf::Out<ncm::ProgramLocation> out_loc, sf::Out<cfg::OverrideStatus> out_status, os::ProcessId process_id);
             Result AtmosphereGetCurrentLimitInfo(sf::Out<s64> out_cur_val, sf::Out<s64> out_lim_val, u32 group, u32 resource);
+            #endif
     };
     static_assert(pm::impl::IsIDebugMonitorInterface<DebugMonitorService>);
 

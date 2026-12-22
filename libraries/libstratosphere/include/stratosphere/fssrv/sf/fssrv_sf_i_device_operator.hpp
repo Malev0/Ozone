@@ -18,6 +18,7 @@
 #include <stratosphere/sf.hpp>
 #include <stratosphere/fs/fs_error_info.hpp>
 #include <stratosphere/fs/fs_game_card.hpp>
+#include <stratosphere/fs/fs_query_range.hpp>
 #include <stratosphere/fssrv/sf/fssrv_sf_i_event_notifier.hpp>
 #include <stratosphere/fssrv/sf/fssrv_sf_istorage.hpp>
 
@@ -34,17 +35,34 @@
 
 AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IStorageDeviceOperator, AMS_FSSRV_I_STORAGE_DEVICE_OPERATOR_INTERFACE_INFO, 0x2B4C6E91)
 
+/* [STOCK] nn::fssrv::storage::sf::IStorageDevice, from IStorageDeviceManager command 20: the */
+/* commands of the 23.0.1 firmware's clients. Commands 20-25 are IStorage's.                */
+#define AMS_FSSRV_I_STORAGE_DEVICE_INTERFACE_INFO(C, H) \
+    AMS_SF_METHOD_INFO(C, H,  0, Result, GetHandle,     (ams::sf::Out<u32> out),                                                             (out))                       \
+    AMS_SF_METHOD_INFO(C, H,  1, Result, IsHandleValid, (ams::sf::Out<bool> out),                                                            (out))                       \
+    AMS_SF_METHOD_INFO(C, H, 10, Result, OpenOperator,  (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceOperator>> out),       (out))                       \
+    AMS_SF_METHOD_INFO(C, H, 20, Result, Read,          (s64 offset, const ams::sf::OutNonSecureBuffer &buffer, s64 size),                   (offset, buffer, size))      \
+    AMS_SF_METHOD_INFO(C, H, 21, Result, Write,         (s64 offset, const ams::sf::InNonSecureBuffer &buffer, s64 size),                    (offset, buffer, size))      \
+    AMS_SF_METHOD_INFO(C, H, 22, Result, Flush,         (),                                                                                  ())                          \
+    AMS_SF_METHOD_INFO(C, H, 23, Result, SetSize,       (s64 size),                                                                          (size))                      \
+    AMS_SF_METHOD_INFO(C, H, 24, Result, GetSize,       (ams::sf::Out<s64> out),                                                             (out))                       \
+    AMS_SF_METHOD_INFO(C, H, 25, Result, OperateRange,  (ams::sf::Out<ams::fs::StorageQueryRangeInfo> out, s32 op_id, s64 offset, s64 size), (out, op_id, offset, size))
+
+AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IStorageDevice, AMS_FSSRV_I_STORAGE_DEVICE_INTERFACE_INFO, 0x7A90C4D3)
+
 /* [S2] nn::fssrv::storage::sf::IStorageDeviceManager, from IDeviceOperator command 800.    */
 /* Only the commands seen so far are listed; per SwitchBrew, the real FS returns           */
 /* 0x313802 (UnsupportedOperation) from OpenDetectionEvent, 3, OpenStorage and Invalidate. */
+/* [STOCK] IsHandleValid and OpenDevice's output are as the 23.0.1 ns client uses them.    */
 #define AMS_FSSRV_I_STORAGE_DEVICE_MANAGER_INTERFACE_INFO(C, H) \
-    AMS_SF_METHOD_INFO(C, H,   0, Result, IsInserted,         (ams::sf::Out<bool> out),                                                   (out)) \
-    AMS_SF_METHOD_INFO(C, H,   2, Result, OpenDetectionEvent, (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out),      (out)) \
-    AMS_SF_METHOD_INFO(C, H,   3, Result, OpenEventNotifier3, (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out),      (out)) \
-    AMS_SF_METHOD_INFO(C, H,  10, Result, OpenOperator,       (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceOperator>> out), (out)) \
-    AMS_SF_METHOD_INFO(C, H,  20, Result, OpenDevice,         (u64 id),                                                                    (id))  \
-    AMS_SF_METHOD_INFO(C, H,  21, Result, OpenStorage,        (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out),            (out)) \
-    AMS_SF_METHOD_INFO(C, H,  34, Result, Invalidate,         (),                                                                          ())
+    AMS_SF_METHOD_INFO(C, H,   0, Result, IsInserted,         (ams::sf::Out<bool> out),                                                              (out))             \
+    AMS_SF_METHOD_INFO(C, H,   1, Result, IsHandleValid,      (ams::sf::Out<bool> out, u32 handle),                                                  (out, handle))     \
+    AMS_SF_METHOD_INFO(C, H,   2, Result, OpenDetectionEvent, (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out),                 (out))             \
+    AMS_SF_METHOD_INFO(C, H,   3, Result, OpenEventNotifier3, (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IEventNotifier>> out),                 (out))             \
+    AMS_SF_METHOD_INFO(C, H,  10, Result, OpenOperator,       (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceOperator>> out),         (out))             \
+    AMS_SF_METHOD_INFO(C, H,  20, Result, OpenDevice,         (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDevice>> out, u64 attribute),  (out, attribute))  \
+    AMS_SF_METHOD_INFO(C, H,  21, Result, OpenStorage,        (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorage>> out, u64 attribute),        (out, attribute))  \
+    AMS_SF_METHOD_INFO(C, H,  34, Result, Invalidate,         (),                                                                                    ())
 
 AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IStorageDeviceManager, AMS_FSSRV_I_STORAGE_DEVICE_MANAGER_INTERFACE_INFO, 0x5D1E3A27)
 
@@ -67,6 +85,12 @@ AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IStorageDeviceManager, AMS_FSSRV_I_STORA
     AMS_SF_METHOD_INFO(C, H, 208, Result, GetGameCardIdSet,           (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
     AMS_SF_METHOD_INFO(C, H, 217, Result, GetGameCardErrorReportInfo, (ams::sf::Out<fs::GameCardErrorReportInfo> out),                                                                (out))                              \
     AMS_SF_METHOD_INFO(C, H, 218, Result, GetGameCardDeviceId,        (ams::sf::OutBuffer out, s64 size),                                                                             (out, size))                        \
+    AMS_SF_METHOD_INFO(C, H, 300, Result, SetSpeedEmulationMode, (s32 mode), (mode)) \
+    AMS_SF_METHOD_INFO(C, H, 301, Result, GetSpeedEmulationMode, (ams::sf::Out<s32> out), (out)) \
+    AMS_SF_METHOD_INFO(C, H, 302, Result, SetApplicationStorageSpeed, (s32 speed), (speed), hos::Version_18_0_0) \
+    AMS_SF_METHOD_INFO(C, H, 303, Result, SetGameCardClockRateForSpeedEmulation, (s32 clock_rate), (clock_rate), hos::Version_20_0_0) \
+    AMS_SF_METHOD_INFO(C, H, 304, Result, ClearGameCardClockRateForSpeedEmulation, (), (), hos::Version_20_0_0) \
+    AMS_SF_METHOD_INFO(C, H, 501, Result, ClearDeviceSimulationEvent, (u32 type), (type), hos::Version_6_0_0) \
     AMS_SF_METHOD_INFO(C, H, 800, Result, OpenStorageDeviceManager,   (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IStorageDeviceManager>> out, u8 type),                          (out, type))
 
 AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IDeviceOperator, AMS_FSSRV_I_DEVICE_OPERATOR_INTERFACE_INFO, 0x1484E21C)

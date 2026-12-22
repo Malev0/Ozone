@@ -23,6 +23,11 @@ namespace ams::hos {
 
 }
 
+/* Stock sm has neither mitm nor the other Atmosphere extensions, so Ounce builds leave them out. */
+#if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+#define AMS_SM_ATMOSPHERE_EXTENSIONS
+#endif
+
 namespace ams::sm::impl {
 
     namespace {
@@ -30,12 +35,16 @@ namespace ams::sm::impl {
         /* Constexpr definitions. */
         static constexpr size_t ProcessCountMax      = 0x50;
         static constexpr size_t ServiceCountMax      = 0x180;
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         static constexpr size_t MitmCountMax         = 0x20;
+        #endif
         static constexpr size_t AccessControlSizeMax = 0x200;
 
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         constexpr const sm::ServiceName InitiallyDeferredServices[] = {
             ServiceName::Encode("fsp-srv")
         };
+        #endif
 
         #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
         constexpr auto NativeServiceSpace = ServiceSpaceSet::Ounce;
@@ -73,10 +82,13 @@ namespace ams::sm::impl {
             os::NativeHandle port_h;
             bool is_light;
             u8 max_sessions;
+            #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
             u8 mitm_index;
+            #endif
             ServiceSpaceSet spaces;
         };
 
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         struct MitmInfo {
             os::ProcessId process_id;
             os::ProcessId waiting_ack_process_id;
@@ -85,6 +97,7 @@ namespace ams::sm::impl {
             os::NativeHandle fwd_sess_h;
             bool waiting_ack;
         };
+        #endif
 
         constexpr const ServiceInfo InvalidServiceInfo = {
             .name                        = sm::InvalidServiceName,
@@ -92,10 +105,13 @@ namespace ams::sm::impl {
             .port_h                      = os::InvalidNativeHandle,
             .is_light                    = false,
             .max_sessions                = 0,
+            #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
             .mitm_index                  = MitmCountMax,
+            #endif
             .spaces                      = ServiceSpaceSet::Default,
         };
 
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         constexpr const MitmInfo InvalidMitmInfo = {
             .process_id             = os::InvalidProcessId,
             .waiting_ack_process_id = os::InvalidProcessId,
@@ -104,6 +120,7 @@ namespace ams::sm::impl {
             .fwd_sess_h             = os::InvalidNativeHandle,
             .waiting_ack            = false,
         };
+        #endif
 
         class AccessControlEntry {
             private:
@@ -199,6 +216,7 @@ namespace ams::sm::impl {
             return list;
         }();
 
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         constinit std::array<ServiceName, MitmCountMax> g_future_mitm_list = [] {
             std::array<ServiceName, MitmCountMax> list = {};
 
@@ -222,6 +240,7 @@ namespace ams::sm::impl {
         }();
 
         constinit bool g_ended_initial_defers = false;
+        #endif
 
         const InitialProcessIdLimits g_initial_process_id_limits;
 
@@ -287,6 +306,7 @@ namespace ams::sm::impl {
             R_SUCCEED();
         }
 
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         bool ShouldDeferForInit(ServiceName service) {
             /* Once end has been called, we're done. */
             if (g_ended_initial_defers) {
@@ -303,6 +323,7 @@ namespace ams::sm::impl {
 
             return false;
         }
+        #endif
 
         ProcessInfo *GetProcessInfo(os::ProcessId process_id) {
             /* Find a process info with a matching id. */
@@ -346,6 +367,7 @@ namespace ams::sm::impl {
             return GetServiceRegistration(InvalidServiceName, ServiceSpaceSet::Default);
         }
 
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         bool HasServiceInfo(ServiceName service) {
             return GetServiceInfo(service) != nullptr;
         }
@@ -428,6 +450,7 @@ namespace ams::sm::impl {
                    program_id == ncm::AtmosphereProgramId::Mitm ||
                    program_id == ncm::SystemProgramId::Creport;
         }
+        #endif
 
         Result CreatePortImpl(os::NativeHandle *out_server, os::NativeHandle *out_client, size_t max_sessions, bool is_light, sm::ServiceName &name) {
             /* Create the port. */
@@ -450,6 +473,7 @@ namespace ams::sm::impl {
             R_SUCCEED();
         }
 
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         Result GetMitmServiceHandleImpl(os::NativeHandle *out, ServiceInfo *service_info, const MitmProcessInfo &client_info) {
             /* Get the mitm info. */
             MitmInfo *mitm_info = GetMitmInfo(service_info);
@@ -482,7 +506,10 @@ namespace ams::sm::impl {
             R_SUCCEED();
         }
 
+        #endif
+
         Result GetServiceHandleImpl(os::NativeHandle *out, ServiceInfo *service_info, os::ProcessId process_id) {
+            #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
             /* Get the mitm info. */
             MitmInfo *mitm_info = GetMitmInfo(service_info);
 
@@ -496,6 +523,10 @@ namespace ams::sm::impl {
                     R_RETURN(GetMitmServiceHandleImpl(out, service_info, client_info));
                 }
             }
+
+            #else
+            AMS_UNUSED(process_id);
+            #endif
 
             /* We're not returning a mitm handle, so just return a normal port handle. */
             R_RETURN(ConnectToPortImpl(out, service_info->port_h));
@@ -540,8 +571,10 @@ namespace ams::sm::impl {
         }
 
         void UnregisterServiceImpl(ServiceInfo *service_info) {
+            #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
             /* Get the mitm info. */
             MitmInfo *mitm_info = GetMitmInfo(service_info);
+            #endif
 
             /* Close all valid handles. */
             os::CloseNativeHandle(service_info->port_h);
@@ -549,6 +582,7 @@ namespace ams::sm::impl {
             /* Reset the info's state. */
             *service_info = InvalidServiceInfo;
 
+            #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
             /* Reset the mitm info, if necessary. */
             if (mitm_info != nullptr) {
                 os::CloseNativeHandle(mitm_info->port_h);
@@ -557,6 +591,7 @@ namespace ams::sm::impl {
 
                 *mitm_info = InvalidMitmInfo;
             }
+            #endif
         }
 
     }
@@ -620,6 +655,7 @@ namespace ams::sm::impl {
     }
 
     /* Service management. */
+    #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
     Result HasService(bool *out, ServiceName service) {
         /* Acquire exclusive access to global state. */
         std::scoped_lock lk(g_mutex);
@@ -644,6 +680,7 @@ namespace ams::sm::impl {
 
         R_SUCCEED();
     }
+    #endif
 
     Result GetServiceHandle(os::NativeHandle *out, os::ProcessId process_id, ServiceName service) {
         /* Acquire exclusive access to global state. */
@@ -661,11 +698,17 @@ namespace ams::sm::impl {
 
         /* Get service info/mitm info. */
         ServiceInfo *service_info = GetServiceInfo(service);
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         MitmInfo *mitm_info = service_info != nullptr ? GetMitmInfo(service_info) : nullptr;
+        #endif
 
         /* Check to see if we need to defer until later. */
         #if defined(AMS_BUILD_FOR_DEBUGGING)
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         if (service_info == nullptr || ShouldDeferForInit(service)) {
+        #else
+        if (service_info == nullptr) {
+        #endif
             /* Log waits, so that a stalled boot shows which service it is waiting for. */
             char name[sizeof(service.name) + 1] = {};
             std::memcpy(name, service.name, sizeof(service.name));
@@ -675,9 +718,11 @@ namespace ams::sm::impl {
         }
         #endif
         R_UNLESS(service_info != nullptr,                           tipc::ResultRequestDeferred());
+        #if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
         R_UNLESS(!ShouldDeferForInit(service),                      tipc::ResultRequestDeferred());
         R_UNLESS(!HasFutureMitmDeclaration(service),                tipc::ResultRequestDeferred());
         R_UNLESS((mitm_info == nullptr || !mitm_info->waiting_ack), tipc::ResultRequestDeferred());
+        #endif
 
         /* Get a handle from the service info. */
         R_TRY_CATCH(GetServiceHandleImpl(out, service_info, process_id)) {
@@ -770,6 +815,7 @@ namespace ams::sm::impl {
         R_SUCCEED();
     }
 
+#if defined(AMS_SM_ATMOSPHERE_EXTENSIONS)
     /* Mitm extensions. */
     Result HasMitm(bool *out, ServiceName service) {
         /* Acquire exclusive access to global state. */
@@ -1028,5 +1074,7 @@ namespace ams::sm::impl {
 
         R_SUCCEED();
     }
+
+#endif
 
 }

@@ -15,16 +15,21 @@
  */
 #pragma once
 #include <stratosphere.hpp>
+#include "ldr_stock.hpp"
 
 namespace ams::ldr {
 
+    #if !defined(AMS_LDR_STOCK_BEHAVIOR)
     /* Apply IPS patches. */
     void LocateAndApplyIpsPatchesToModule(const u8 *module_id_data, uintptr_t mapped_nso, size_t mapped_size);
 
     /* Research switch: load a program without ASLR when sdmc:/atmosphere/config/no_aslr/<program id> exists. */
     bool IsAslrDisabledBySdCard(ncm::ProgramId program_id);
+    #endif
 
+    #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
     /* Apply embedded patches. */
     void ApplyEmbeddedPatchesToModule(const u8 *module_id_data, uintptr_t mapped_nso, size_t mapped_size);
+    #endif
 
 }

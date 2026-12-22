@@ -64,6 +64,7 @@ namespace ams::ldr {
 
             Result SetEnabledProgramVerification(bool enabled);
 
+            #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             /* Atmosphere commands. */
             Result AtmosphereRegisterExternalCode(sf::OutMoveHandle out, ncm::ProgramId program_id) {
                 /* Create a handle to set the output to when done. */
@@ -88,15 +89,18 @@ namespace ams::ldr {
             Result AtmospherePinProgram(sf::Out<PinId> out_id, const ncm::ProgramLocation &loc, const cfg::OverrideStatus &override_status) {
                 R_RETURN(this->PinProgram(out_id.GetPointer(), loc, override_status));
             }
+            #endif
         private:
             Result CreateProcess(os::NativeHandle *out, PinId pin_id, u32 flags, os::NativeHandle resource_limit, const ProgramAttributes &attrs);
             Result GetProgramInfo(ProgramInfo *out, cfg::OverrideStatus *out_status, const ncm::ProgramLocation &loc, const ProgramAttributes &attrs);
             Result PinProgram(PinId *out, const ncm::ProgramLocation &loc, const cfg::OverrideStatus &status);
             Result SetProgramArgument(ncm::ProgramId program_id, const void *argument, size_t size);
             Result GetProcessModuleInfo(u32 *out_count, ModuleInfo *out, size_t max_out_count, os::ProcessId process_id);
+            #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             Result RegisterExternalCode(os::NativeHandle *out, ncm::ProgramId program_id);
             void   UnregisterExternalCode(ncm::ProgramId program_id);
             void   HasLaunchedBootProgram(bool *out, ncm::ProgramId program_id);
+            #endif
     };
     static_assert(ams::ldr::impl::IsIProcessManagerInterface<LoaderService>);
     static_assert(ams::ldr::impl::IsIDebugMonitorInterface<LoaderService>);

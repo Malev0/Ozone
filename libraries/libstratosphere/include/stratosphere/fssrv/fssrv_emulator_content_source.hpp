@@ -44,9 +44,21 @@ namespace ams::fssrv::emu {
 
             /* A raw BIS partition (such as DeviceTreeBlob), as a read-only file over its contents. */
             virtual Result OpenBisPartitionFile(std::unique_ptr<fs::fsa::IFile> *out, fs::BisPartitionId id) = 0;
+
+            /* [NOT STOCK] The card slot is a host file (an XCI dump); a console has a slot with a card */
+            /* in it. The defaults describe an empty slot.                                             */
+            virtual bool IsGameCardEjectRequested() { return false; }
+            virtual Result OpenGameCardImage(std::unique_ptr<fs::fsa::IFile> *out) {
+                AMS_UNUSED(out);
+                R_THROW(fs::ResultTargetNotFound());
+            }
     };
 
     void SetContentSource(IContentSource *source);
     IContentSource *GetContentSource();
+
+    /* [NOT STOCK] Brings the card slot up to date with the host: inserts a card whose image has     */
+    /* appeared and ejects one on request. A console gets this from the slot's detect switch.        */
+    void UpdateGameCardSlot();
 
 }

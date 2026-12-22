@@ -89,7 +89,11 @@ namespace ams::pm::impl {
                 [svc::LimitableResource_ThreadCountMax]         = BaseAppletThreads,
                 [svc::LimitableResource_EventCountMax]          = 0,
                 [svc::LimitableResource_TransferMemoryCountMax] = AppletTransferMemories,
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                [svc::LimitableResource_SessionCountMax]        = 5,     /* There is no atmosphere memlet module here. */
+                #else
                 [svc::LimitableResource_SessionCountMax]        = 5 + 1, /* Add a session for atmosphere's memlet system module. */
+                #endif
             },
         };
 
@@ -418,11 +422,12 @@ namespace ams::pm::impl {
 
         #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
         {
-            /* Switch 2: nvkernel maps 6 MB with svcMapPhysicalMemoryUnsafe right after it starts, before */
-            /* am could boost system memory, and no module in the firmware dump may call               */
-            /* svcSetUnsafeLimit. So the console's pm (in the boot package) must reserve unsafe memory */
-            /* at start-up. The size it uses is not known; this reserve is taken from the application  */
-            /* pool the way a boost is, and is kept in the mitm boost slot, which nothing else uses.   */
+            /* Not known to match stock. In the firmware dump only am and the web applets call         */
+            /* svcMapPhysicalMemoryUnsafe (nvkernel uses svcMapInsecurePhysicalMemory, which this does  */
+            /* not affect), and nothing calls svcSetUnsafeLimit, so either the console's pm (in the    */
+            /* boot package) reserves unsafe memory at start-up or a boost always comes first. Neither */
+            /* that nor a size has been confirmed. The reserve is taken from the application pool the  */
+            /* way a boost is, and kept in the mitm boost slot, which nothing else uses.               */
             constexpr u64 OunceInitialUnsafeReserve = 64_MB;
             std::scoped_lock lk(g_system_memory_boost_lock);
             R_ABORT_UNLESS(BoostSystemMemoryResourceLimitLocked(g_system_memory_boost_size, OunceInitialUnsafeReserve));
@@ -430,12 +435,16 @@ namespace ams::pm::impl {
         {
             /* Switch 2 runs about 75 system processes by the time HOME starts, and their threads  */
             /* pass the 608 a system pool gets before pm:shell BoostSystemThreadResourceLimit: fatal */
-            /* (one of the last to start) then fails svcCreateThread with LimitReached. Nothing in   */
-            /* the dump is seen calling the boost before that, so grant the extra system and applet */
-            /* threads at start-up. A later boost finds nothing left to add.                       */
+            /* (one of the last to start) then fails svcCreateThread with LimitReached. pgl only     */
+            /* asks for the boosts when settings that retail firmware lacks are set, so the console's */
+            /* limits must start higher. An application there still has 297 threads free, so its     */
+            /* limit is at least that. The exact limits are not known: grant all of the extra threads */
+            /* at start-up (256 for an application, which is what the kernel's thread slab allows).  */
+            /* A later boost finds nothing left to add.                                             */
             std::scoped_lock lk(g_resource_limit_lock);
             R_ABORT_UNLESS(BoostThreadResourceLimitLocked(ResourceLimitGroup_Applet));
             R_ABORT_UNLESS(BoostThreadResourceLimitLocked(ResourceLimitGroup_System));
+            R_ABORT_UNLESS(BoostThreadResourceLimitLocked(ResourceLimitGroup_Application));
         }
         #endif
 

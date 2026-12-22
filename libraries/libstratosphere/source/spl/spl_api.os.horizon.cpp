@@ -33,16 +33,73 @@ namespace ams::spl {
         constinit s32 g_initialize_count = 0;
         constinit InitializeMode g_initialize_mode = InitializeMode::None;
 
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        /* libnx sends the Switch 1 IDs, some of which are other commands on Switch 2 (2 is GetDeviceId), */
+        /* so these go to our spl's own range. The layouts are the Switch 1 ones.                           */
+        constexpr u32 CommandBase = spl::impl::OunceEmulatorFsCommandBase;
+
+        struct KeyBytes { u8 data[0x10]; };
+
+        KeyBytes ToKeyBytes(const void *p) {
+            KeyBytes k;
+            std::memcpy(std::addressof(k), p, sizeof(k));
+            return k;
+        }
+
+        struct KeySourceIn { KeyBytes source; u32 generation; u32 option; };
+        struct KeyAndSourceIn { KeyBytes access_key; KeyBytes source; };
+        struct KeySourceSlotIn { KeyBytes access_key; KeyBytes source; u32 slot; };
+        struct KeySlotIn { KeyBytes key; u32 slot; };
+
+        /* 2, 12, 14: key source, generation, option -> key. */
+        Result KeyFromSource(u32 id, const void *source, u32 generation, u32 option, void *out) {
+            const KeySourceIn in = { ToKeyBytes(source), generation, option };
+            R_RETURN(serviceDispatchInOut(splCryptoGetServiceSession(), CommandBase + id, in, *static_cast<KeyBytes *>(out)));
+        }
+
+        Result splCryptoGenerateAesKek(const void *source, u32 generation, u32 option, void *out)     { R_RETURN(KeyFromSource(2, source, generation, option, out)); }
+        Result splFsGenerateSpecificAesKey(const void *source, u32 generation, u32 option, void *out) { R_RETURN(KeyFromSource(12, source, generation, option, out)); }
+        Result splCryptoDecryptAesKey(const void *source, u32 generation, u32 option, void *out)      { R_RETURN(KeyFromSource(14, source, generation, option, out)); }
+
+        Result splCryptoLoadAesKey(const void *access_key, const void *source, u32 slot) {
+            const KeySourceSlotIn in = { ToKeyBytes(access_key), ToKeyBytes(source), slot };
+            R_RETURN(serviceDispatchIn(splCryptoGetServiceSession(), CommandBase + 3, in));
+        }
+
+        Result splCryptoGenerateAesKey(const void *access_key, const void *source, void *out) {
+            const KeyAndSourceIn in = { ToKeyBytes(access_key), ToKeyBytes(source) };
+            R_RETURN(serviceDispatchInOut(splCryptoGetServiceSession(), CommandBase + 4, in, *static_cast<KeyBytes *>(out)));
+        }
+
+        Result splCryptoCryptAesCtr(const void *src, void *dst, size_t size, u32 slot, const void *ctr) {
+            const KeySlotIn in = { ToKeyBytes(ctr), slot };
+            R_RETURN(serviceDispatchIn(splCryptoGetServiceSession(), CommandBase + 15, in,
+                .buffer_attrs = {
+                    SfBufferAttr_HipcMapAlias | SfBufferAttr_Out | SfBufferAttr_HipcMapTransferAllowsNonSecure,
+                    SfBufferAttr_HipcMapAlias | SfBufferAttr_In  | SfBufferAttr_HipcMapTransferAllowsNonSecure,
+                },
+                .buffers = { { dst, size }, { src, size } },
+            ));
+        }
+
+        Result splFsLoadTitlekey(const void *access_key, u32 slot) {
+            const KeySlotIn in = { ToKeyBytes(access_key), slot };
+            R_RETURN(serviceDispatchIn(splCryptoGetServiceSession(), CommandBase + 19, in));
+        }
+        #else
+        constexpr u32 CommandBase = 0;
+        #endif
+
         Result AllocateAesKeySlotImpl(s32 *out) {
-            R_RETURN(serviceDispatchOut(splCryptoGetServiceSession(), 21, *out));
+            R_RETURN(serviceDispatchOut(splCryptoGetServiceSession(), CommandBase + 21, *out));
         }
 
         Result DeallocateAesKeySlotImpl(s32 slot) {
-            R_RETURN(serviceDispatchIn(splCryptoGetServiceSession(), 22, slot));
+            R_RETURN(serviceDispatchIn(splCryptoGetServiceSession(), CommandBase + 22, slot));
         }
 
         Result GetAesKeySlotAvailableEventImpl(os::NativeHandle *out) {
-            R_RETURN(serviceDispatch(splCryptoGetServiceSession(), 23,
+            R_RETURN(serviceDispatch(splCryptoGetServiceSession(), CommandBase + 23,
                 .out_handle_attrs = { SfOutHandleAttr_HipcCopy },
                 .out_handles = out,
             ));

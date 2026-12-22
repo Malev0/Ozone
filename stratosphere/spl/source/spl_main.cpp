@@ -18,6 +18,7 @@
 #include "spl_random_service.hpp"
 #include "spl_general_service.hpp"
 #include "spl_crypto_service.hpp"
+#include "spl_mig_service.hpp"
 #include "spl_ssl_service.hpp"
 #include "spl_es_service.hpp"
 #include "spl_fs_service.hpp"
@@ -82,7 +83,7 @@ namespace ams {
 
             #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             /* Switch 2 services. Every spl service shares the general commands 0-5; the        */
-            /* service-specific ones (1000+, 3000, 5000, 6000+, 7000+, 8000+, 12000+) are not      */
+            /* service-specific ones (1000+, 3000, 5000, 6000+, 7000+, 12000+) are not             */
             /* implemented yet and show up as unknown commands in the log.                         */
             constexpr struct {
                 PortIndex port;
@@ -144,9 +145,8 @@ namespace ams {
                         R_RETURN(this->AcceptImpl(server, m_random_service_object.GetShared()));
                     case PortIndex_Crypto:
                         #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
-                        /* Ounce spl:mig shares the general command IDs with spl:.
-                         * Its migration-specific operations are unavailable in the emulator. */
-                        R_RETURN(this->AcceptImpl(server, m_general_service_object.GetShared()));
+                        /* Each session owns the key slots it allocates, so it gets its own object. */
+                        R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::IOunceMigInterface, spl::MigService>(m_allocator, m_secure_monitor_manager)));
                         #else
                         R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::ICryptoInterface, spl::CryptoService>(m_allocator, m_secure_monitor_manager)));
                         #endif
@@ -155,6 +155,7 @@ namespace ams {
                     /* service answers the general commands 0-5 (es calls 3, IsDevelopment, on      */
                     /* spl:es), plus service-specific commands not implemented yet.                  */
                     case PortIndex_Fs:
+                        R_RETURN(this->AcceptImpl(server, ObjectFactory::CreateSharedEmplaced<spl::impl::IOunceFsInterface, spl::FsService>(m_allocator, m_secure_monitor_manager)));
                     case PortIndex_Ssl:
                     case PortIndex_Es:
                     case PortIndex_Manu:

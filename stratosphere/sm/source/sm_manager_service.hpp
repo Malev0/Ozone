@@ -30,6 +30,7 @@ namespace ams::sm {
                 R_RETURN(impl::UnregisterProcess(process_id));
             }
 
+            #if !defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
             void AtmosphereEndInitDefers() {
                 R_ABORT_UNLESS(impl::EndInitialDefers());
             }
@@ -42,6 +43,7 @@ namespace ams::sm {
                 /* This takes in a program id and override status, unlike RegisterProcess. */
                 R_RETURN(impl::RegisterProcess(process_id, program_id, override_status, acid_sac.GetPointer(), acid_sac.GetSize(), aci_sac.GetPointer(), aci_sac.GetSize()));
             }
+            #endif
     };
     static_assert(sm::impl::IsIManagerInterface<ManagerService>);
 

@@ -108,6 +108,9 @@ namespace ams::ncm {
                 case StorageId::BuiltInSystem:  R_THROW(ncm::ResultBuiltInSystemContentMetaDatabaseNotActive());
                 case StorageId::BuiltInUser:    R_THROW(ncm::ResultBuiltInUserContentMetaDatabaseNotActive());
                 case StorageId::SdCard:         R_THROW(ncm::ResultSdCardContentMetaDatabaseNotActive());
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                case StorageId::Host:           R_THROW(ncm::ResultHostContentMetaDatabaseNotActive());
+                #endif
                 default:                        R_THROW(ncm::ResultUnknownContentMetaDatabaseNotActive());
             }
         }
@@ -897,6 +900,10 @@ namespace ams::ncm {
             };
             constexpr const ncm::StorageId ActivatedStorages[] = {
                 ncm::StorageId::BuiltInSystem,
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                /* Research emulator: installed titles live on BuiltInUser, so it is set up here (created when absent). */
+                ncm::StorageId::BuiltInUser,
+                #endif
             };
 
             R_RETURN(this->Initialize(config, IntegratedConfigs, util::size(IntegratedConfigs), ContentStorageConfigs, util::size(ContentStorageConfigs), ActivatedStorages, util::size(ActivatedStorages)));
@@ -956,7 +963,12 @@ namespace ams::ncm {
             if (storage_id == ncm::StorageId::BuiltInSystem) {
                 R_TRY(this->InitializeStorageBuiltInSystem(manager_config));
             } else {
+                #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+                /* Without a usable NAND User partition the system still runs; installed titles are just absent. */
+                R_DISCARD(this->InitializeStorage(storage_id));
+                #else
                 R_TRY(this->InitializeStorage(storage_id));
+                #endif
             }
         }
 
@@ -1019,7 +1031,7 @@ namespace ams::ncm {
         if (R_FAILED(this->VerifyContentStorage(storage_id))) {
             R_TRY(this->CreateContentStorage(storage_id));
         }
-        R_TRY(this->ActivateContentStorage(StorageId::BuiltInSystem));
+        R_TRY(this->ActivateContentStorage(storage_id));
 
         /* Setup the content meta database for system. */
         if (R_FAILED(this->VerifyContentMetaDatabase(storage_id))) {

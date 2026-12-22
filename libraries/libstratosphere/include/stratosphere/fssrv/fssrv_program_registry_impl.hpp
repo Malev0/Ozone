@@ -29,6 +29,7 @@ namespace ams::fssrv {
 
     /* Looks up the program a process was registered with. */
     Result GetProgramInfoByProcessId(std::shared_ptr<impl::ProgramInfo> *out, u64 process_id);
+    Result GetProgramInfoByProgramId(std::shared_ptr<impl::ProgramInfo> *out, u64 program_id);
 
     /* ACCURATE_TO_VERSION: Unknown */
     class ProgramRegistryImpl {

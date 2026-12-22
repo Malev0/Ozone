@@ -28,11 +28,19 @@ namespace ams::ldr::impl {
     #endif
 }
 
+#if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+/* Stock loader has none of the Atmosphere commands. */
+#define AMS_LDR_I_SHELL_ATMOSPHERE_EXTENSIONS(C, H)
+#else
+#define AMS_LDR_I_SHELL_ATMOSPHERE_EXTENSIONS(C, H) \
+    AMS_SF_METHOD_INFO(C, H, 65000, Result, AtmosphereRegisterExternalCode,   (sf::OutMoveHandle out, ncm::ProgramId program_id),                          (out, program_id))                                                       \
+    AMS_SF_METHOD_INFO(C, H, 65001, void,   AtmosphereUnregisterExternalCode, (ncm::ProgramId program_id),                                                 (program_id))
+#endif
+
 #define AMS_LDR_I_SHELL_INTERFACE_INTERFACE_INFO(C, H)                                                                                                                                                                              \
     AMS_SF_METHOD_INFO(C, H,     0, Result, SetProgramArgumentDeprecated,     (ncm::ProgramId program_id, const sf::InPointerBuffer &args, u32 args_size), (program_id, args, args_size), hos::Version_Min,    hos::Version_10_2_0) \
     AMS_SF_METHOD_INFO(C, H,     0, Result, SetProgramArgument,               (ncm::ProgramId program_id, const ::ams::ldr::impl::ShellArgumentBuffer &args),                (program_id, args),            hos::Version_11_0_0                     ) \
     AMS_SF_METHOD_INFO(C, H,     1, Result, FlushArguments,                   (),                                                                          ())                                                                      \
-    AMS_SF_METHOD_INFO(C, H, 65000, Result, AtmosphereRegisterExternalCode,   (sf::OutMoveHandle out, ncm::ProgramId program_id),                          (out, program_id))                                                       \
-    AMS_SF_METHOD_INFO(C, H, 65001, void,   AtmosphereUnregisterExternalCode, (ncm::ProgramId program_id),                                                 (program_id))
+    AMS_LDR_I_SHELL_ATMOSPHERE_EXTENSIONS(C, H)
 
 AMS_SF_DEFINE_INTERFACE(ams::ldr::impl, IShellInterface, AMS_LDR_I_SHELL_INTERFACE_INTERFACE_INFO, 0x3EE5B554)

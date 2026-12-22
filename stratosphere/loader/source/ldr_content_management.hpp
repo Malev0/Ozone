@@ -15,6 +15,7 @@
  */
 #pragma once
 #include <stratosphere.hpp>
+#include "ldr_stock.hpp"
 
 namespace ams::ldr {
 
@@ -76,9 +77,16 @@ namespace ams::ldr {
     constexpr inline const char * const CompatMountName                   = "cmpt";
     constexpr inline const char * const BrowserCoreDllMountName           = "bdll";
 
+    #if defined(AMS_LDR_STOCK_BEHAVIOR)
+    /* Only the code file systems exist, so every path is resolved there. */
+    #define ENCODE_ATMOSPHERE_CODE_PATH(relative) "code:" relative
+    #define ENCODE_ATMOSPHERE_CMPT_PATH(relative) "cmpt:" relative
+    #define ENCODE_ATMOSPHERE_BDLL_PATH(relative) "bdll:" relative
+    #else
     #define ENCODE_ATMOSPHERE_CODE_PATH(relative) "ams-code:" relative
     #define ENCODE_ATMOSPHERE_CMPT_PATH(relative) "ams-cmpt:" relative
     #define ENCODE_ATMOSPHERE_BDLL_PATH(relative) "ams-bdll:" relative
+    #endif
     #define ENCODE_SD_OR_CODE_PATH(relative) "sd-code:" relative
     #define ENCODE_SD_OR_CMPT_PATH(relative) "sd-cmpt:" relative
     #define ENCODE_SD_OR_BDLL_PATH(relative) "sd-bdll:" relative
@@ -128,6 +136,8 @@ namespace ams::ldr {
     /* Redirection API. */
     Result GetProgramPath(char *out_path, size_t out_size, const ncm::ProgramLocation &loc, const ldr::ProgramAttributes &attrs);
     Result RedirectProgramPath(const char *path, size_t size, const ncm::ProgramLocation &loc);
+    #if !defined(AMS_LDR_STOCK_BEHAVIOR)
     Result RedirectHtmlDocumentPathForHbl(const ncm::ProgramLocation &loc);
+    #endif
 
 }

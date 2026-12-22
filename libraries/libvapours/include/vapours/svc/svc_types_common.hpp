@@ -202,6 +202,7 @@ namespace ams::svc {
         InfoType_AllocateAlignment              = 33,
         InfoType_TransferMemoryHint             = 34,
         /* ... */
+        InfoType_Unknown35                      = 35, /* Ounce: takes no handle; a retail console returns 0. */
         InfoType_AddressSpaceSize               = 36,
         InfoType_ShadowStackRegionAddress       = 37,
         InfoType_ShadowStackRegionSize          = 38,
