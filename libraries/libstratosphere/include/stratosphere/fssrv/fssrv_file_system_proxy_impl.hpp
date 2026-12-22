@@ -168,6 +168,15 @@ namespace ams::fssrv {
             Result OutputApplicationInfoAccessLog();
             Result RegisterDebugConfiguration(u32 key, s64 value);
             Result UnregisterDebugConfiguration(u32 key);
+
+            /* [NOT STOCK] kaiHEN's. */
+            Result KaihenSetLayeredFsEnabled(u32 enabled);
+            Result KaihenSetHomebrewLaunch(u32 flags);
+            Result KaihenGetHomebrewLaunch(ams::sf::Out<fssrv::sf::KaihenHomebrewLaunch> out);
+            Result KaihenSetCodePackage(const fssrv::sf::FspPath &path, ncm::ProgramId program_id);
+            Result KaihenPrepareMods(ams::sf::Out<fssrv::sf::KaihenModSummary> out, ncm::ProgramId program_id);
+            Result KaihenGetProcessHandle(ams::sf::OutCopyHandle out);
+            Result KaihenOpenLoaderRoot(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystemProxyForLoader>> out);
             Result OverrideSaveDataTransferTokenSignVerificationKey(const ams::sf::InBuffer &buf);
             Result CorruptSaveDataFileSystemByOffset(u8 space_id, u64 save_data_id, s64 offset);
             /* ... */

@@ -36,6 +36,12 @@ namespace ams {
     }
     #endif
 
+    #if defined(AMS_OUNCE_BOOT_KAIHEN)
+    namespace boot::kaihen {
+        void Initialize();
+    }
+    #endif
+
     #if defined(AMS_OUNCE_BOOT_INSTALL_TITLES)
     namespace boot::install_titles {
         void Start();
@@ -96,6 +102,10 @@ namespace ams {
         R_ABORT_UNLESS(pmshellNotifyBootFinished());
 
         boot::Log("[boot] done\n");
+
+        #if defined(AMS_OUNCE_BOOT_KAIHEN)
+        boot::kaihen::Initialize();
+        #endif
 
         #if defined(AMS_OUNCE_BOOT_INSTALL_TITLES)
         boot::install_titles::Start();

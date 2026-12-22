@@ -1159,6 +1159,46 @@ namespace ams::fssrv {
         R_RETURN(NotImplementedForEmulator("RegisterDebugConfiguration"));
     }
 
+    /* [NOT STOCK] kaiHEN's commands. See fssrv_emulator_layered_fs.hpp. */
+    Result FileSystemProxyImpl::KaihenSetLayeredFsEnabled(u32 enabled) {
+        R_RETURN(emu::SetLayeredFsEnabled(enabled != 0));
+    }
+
+    Result FileSystemProxyImpl::KaihenSetHomebrewLaunch(u32 flags) {
+        emu::SetHomebrewLaunch(flags);
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::KaihenGetHomebrewLaunch(ams::sf::Out<fssrv::sf::KaihenHomebrewLaunch> out) {
+        *out = emu::GetHomebrewLaunch();
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::KaihenSetCodePackage(const fssrv::sf::FspPath &path, ncm::ProgramId program_id) {
+        R_RETURN(emu::SetCodePackage(path.str, program_id));
+    }
+
+    Result FileSystemProxyImpl::KaihenPrepareMods(ams::sf::Out<fssrv::sf::KaihenModSummary> out, ncm::ProgramId program_id) {
+        emu::ReleaseMods();
+        *out = {};
+        R_SUCCEED_IF(program_id == ncm::InvalidProgramId);
+
+        std::shared_ptr<fs::IStorage> storage;
+        const Result res = OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser);
+        emu::KeepMods(out.GetPointer(), std::move(storage), res);
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::KaihenGetProcessHandle(ams::sf::OutCopyHandle out) {
+        out.SetValue(svc::PseudoHandle::CurrentProcess, false);
+        R_SUCCEED();
+    }
+
+    Result FileSystemProxyImpl::KaihenOpenLoaderRoot(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystemProxyForLoader>> out) {
+        *out = impl::GetFileSystemProxyForLoaderServiceObject();
+        R_SUCCEED();
+    }
+
     Result FileSystemProxyImpl::UnregisterDebugConfiguration(u32 key) {
         R_RETURN(NotImplementedForEmulator("UnregisterDebugConfiguration"));
     }
@@ -1198,8 +1238,6 @@ namespace ams::fssrv {
     Result FileSystemProxyImpl::OpenCodeFileSystem(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out_fs, const ams::sf::OutBuffer &out_verif, fs::ContentAttributes attr, ncm::ProgramId program_id, ncm::StorageId storage_id) {
         /* TODO FS-REIMPL: NcaFileSystemService::OpenCodeFileSystem (location resolution, NCA mount, */
         /* signature verification). The content source stands in for the NCA layer.                 */
-        AMS_UNUSED(attr);
-
         /* There is no NCA signature to report, so the verification data says "not verified". */
         std::memset(out_verif.GetPointer(), 0, out_verif.GetSize());
 
@@ -1208,7 +1246,7 @@ namespace ams::fssrv {
             std::shared_ptr<fs::fsa::IFileSystem> nca_fs;
             const Result res = emu::OpenCodeFileSystemOfProgram(std::addressof(nca_fs), program_id, storage_id);
             if (R_SUCCEEDED(res)) {
-                emu::ApplyCodeMods(std::addressof(nca_fs), program_id);
+                emu::ApplyCodeMods(std::addressof(nca_fs), program_id, attr);
                 R_RETURN(WrapFileSystem(out_fs, std::move(nca_fs)));
             }
             /* The loader may pass no storage (the program is wherever it is installed): try the firmware's directories. */
@@ -1220,6 +1258,7 @@ namespace ams::fssrv {
 
         std::shared_ptr<fs::fsa::IFileSystem> fs;
         R_TRY(source->OpenCodeFileSystem(std::addressof(fs), program_id, storage_id));
+        emu::ApplySystemCodeOverride(std::addressof(fs), program_id);
         R_RETURN(WrapFileSystem(out_fs, std::move(fs)));
     }
 

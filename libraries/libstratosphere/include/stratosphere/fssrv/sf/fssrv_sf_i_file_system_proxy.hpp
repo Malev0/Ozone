@@ -14,6 +14,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #pragma once
+#include <stratosphere/fssrv/sf/fssrv_sf_i_file_system_proxy_for_loader.hpp>
 #include <vapours.hpp>
 #include <stratosphere/sf.hpp>
 #include <stratosphere/fssrv/sf/fssrv_sf_ifilesystem.hpp>
@@ -31,6 +32,28 @@
 AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, ISaveDataInfoReader, AMS_FSSRV_I_SAVE_DATA_INFO_READER_INTERFACE_INFO, 0x9B4A28C2)
 
 /* ACCURATE_TO_VERSION: 13.4.0.0 */
+/* [NOT STOCK] What kaiHEN's HEN asks our FS for, where it would patch Nintendo's (65100 and up). */
+namespace ams::fssrv::sf {
+
+    struct KaihenHomebrewLaunch {
+        u64 program_id; /* The game that started since the launch was armed, or zero. */
+        u32 mounts;
+        u32 reserved;
+    };
+    static_assert(sizeof(KaihenHomebrewLaunch) == 0x10);
+
+    struct KaihenModSummary {
+        u32 result;
+        u32 loose_files;
+        u32 has_image;
+        u32 image_parts;
+        u32 image_replaces;
+        u32 input_files;
+    };
+    static_assert(sizeof(KaihenModSummary) == 0x18);
+
+}
+
 #define AMS_FSSRV_I_FILE_SYSTEM_PROXY_INTERFACE_INFO(C, H) \
     AMS_SF_METHOD_INFO(C, H,    0, Result, OpenFileSystem,                                              (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystem>> out, const fssrv::sf::FspPath &path, u32 type),                                             (out, path, type),                                      hos::Version_Min,    hos::Version_1_0_0)    \
     AMS_SF_METHOD_INFO(C, H,    1, Result, SetCurrentProcess,                                           (const ams::sf::ClientProcessId &client_pid),                                                                                                             (client_pid))                                                                                       \
@@ -169,6 +192,13 @@ AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, ISaveDataInfoReader, AMS_FSSRV_I_SAVE_DA
     AMS_SF_METHOD_INFO(C, H, 1110, Result, CorruptSaveDataFileSystemByOffset,                           (u8 space_id, u64 save_data_id, s64 offset),                                                                                                              (space_id, save_data_id, offset),                       hos::Version_6_0_0)                         \
  /* AMS_SF_METHOD_INFO(C, H, 1200, Result, OpenMultiCommitManager,                                      (),                                                                                                                                                       (),                                                     hos::Version_6_0_0) */                      \
  /* AMS_SF_METHOD_INFO(C, H, 1300, Result, OpenBisWiper,                                                (),                                                                                                                                                       (),                                                     hos::Version_10_0_0) */ \
-    AMS_SF_METHOD_INFO(C, H, 1400, Result, NotifyErrorContextServiceReady,                              (),                                                                                                                                                       (),                                                     hos::Version_15_0_0)
+    AMS_SF_METHOD_INFO(C, H, 1400, Result, NotifyErrorContextServiceReady,                              (),                                                                                                                                                       (),                                                     hos::Version_15_0_0) \
+    AMS_SF_METHOD_INFO(C, H, 65100, Result, KaihenSetLayeredFsEnabled,               (u32 enabled),                                                                             (enabled)) \
+    AMS_SF_METHOD_INFO(C, H, 65101, Result, KaihenSetHomebrewLaunch,                 (u32 flags),                                                                               (flags)) \
+    AMS_SF_METHOD_INFO(C, H, 65102, Result, KaihenGetHomebrewLaunch,                 (ams::sf::Out<fssrv::sf::KaihenHomebrewLaunch> out),                                       (out)) \
+    AMS_SF_METHOD_INFO(C, H, 65103, Result, KaihenSetCodePackage,                    (const fssrv::sf::FspPath &path, ncm::ProgramId program_id),                               (path, program_id)) \
+    AMS_SF_METHOD_INFO(C, H, 65104, Result, KaihenPrepareMods,                       (ams::sf::Out<fssrv::sf::KaihenModSummary> out, ncm::ProgramId program_id),                (out, program_id)) \
+    AMS_SF_METHOD_INFO(C, H, 65105, Result, KaihenGetProcessHandle,                  (ams::sf::OutCopyHandle out),                                                              (out)) \
+    AMS_SF_METHOD_INFO(C, H, 65106, Result, KaihenOpenLoaderRoot,                    (ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystemProxyForLoader>> out),          (out))
 
 AMS_SF_DEFINE_INTERFACE(ams::fssrv::sf, IFileSystemProxy, AMS_FSSRV_I_FILE_SYSTEM_PROXY_INTERFACE_INFO, 0x7DF34ED2)

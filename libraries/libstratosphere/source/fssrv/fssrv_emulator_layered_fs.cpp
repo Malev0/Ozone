@@ -17,7 +17,9 @@
 #include <stratosphere/fssrv/fssrv_emulator_content_source.hpp>
 #include "fssrv_emulator_layered_fs.hpp"
 #include "kaihen/allocator.hpp"
-#include "kaihen/codefs_view.hpp"
+#include "kaihen/codefs_ips.hpp"
+#include "kaihen/codefs_mount.hpp"
+#include "kaihen/config.hpp"
 #include "kaihen/program_id.hpp"
 #include "kaihen/romfs_compose.hpp"
 #include "kaihen/romfs_image.hpp"
@@ -26,10 +28,6 @@
 namespace ams::fssrv::emu {
 
     namespace {
-
-        constexpr const char ConfigPath[]          = "/kaihen/config/kaihen.ini";
-        constexpr const char StatusDirectoryPath[] = "/kaihen/layeredfs";
-        constexpr const char StatusPath[]          = "/kaihen/layeredfs/status.txt";
 
         void Log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
@@ -74,49 +72,35 @@ namespace ams::fssrv::emu {
             util::TSNPrintf(out, sizeof(out), "/kaihen/contents/%016lx", program_id.value & ~UINT64_C(0xFFF));
         }
 
-        /* kaihen.ini. It is read when a game starts, so a change applies to the next launch. */
-        struct Config {
-            bool layered_fs_enabled = true;
-        };
+        /* kaihen.ini, by HEN's own parser. The defaults stand for a file that cannot be read. */
+        void ReadConfig(KaihenConfig *out, fs::fsa::IFileSystem &sd) {
+            *out = KaihenConfig{};
+            const auto read_file = [&]() -> Result {
+                std::unique_ptr<fs::fsa::IFile> file;
+                R_TRY(OpenSdFile(std::addressof(file), sd, KaihenConfigPath));
+                auto text = std::unique_ptr<char[]>(new (std::nothrow) char[KaihenConfigMaxSize]);
+                R_UNLESS(text != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+                size_t size = 0;
+                R_TRY(file->Read(std::addressof(size), 0, text.get(), KaihenConfigMaxSize, fs::ReadOption::None));
+                KaihenConfigProblems problems;
+                parseKaihenConfig(text.get(), size, out, std::addressof(problems));
+                R_SUCCEED();
+            };
+            static_cast<void>(read_file());
+        }
 
-        int ConfigHandler(void *user, const char *section, const char *name, const char *value) {
-            auto *config = static_cast<Config *>(user);
-            if (std::strcmp(section, "layeredfs") == 0 && std::strcmp(name, "enabled") == 0) {
-                if (std::strcmp(value, "0") == 0) {
-                    config->layered_fs_enabled = false;
-                } else if (std::strcmp(value, "1") == 0) {
-                    config->layered_fs_enabled = true;
+        constinit std::atomic<bool> g_layered_fs_enabled = false;
+        constinit os::SdkMutex g_config_mutex;
+        KaihenConfig g_config;
+
+        bool AttachesModule(ncm::ProgramId program_id) {
+            std::scoped_lock lk(g_config_mutex);
+            for (size_t i = 0; i < g_config.game_count; ++i) {
+                if (g_config.games[i].program_id == program_id.value && g_config.games[i].has_attach) {
+                    return g_config.games[i].attach;
                 }
             }
-            return 1;
-        }
-
-        Config ReadConfig(fs::fsa::IFileSystem &sd) {
-            Config config;
-            std::unique_ptr<fs::fsa::IFile> file;
-            if (R_SUCCEEDED(OpenSdFile(std::addressof(file), sd, ConfigPath))) {
-                util::ini::ParseFile(file.get(), std::addressof(config), ConfigHandler);
-            }
-            return config;
-        }
-
-        void WriteStatus(fs::fsa::IFileSystem &sd, const char *text) {
-            const auto write = [&]() -> Result {
-                fs::Path path;
-                R_TRY(MakePath(std::addressof(path), StatusDirectoryPath));
-                static_cast<void>(sd.CreateDirectory(path));
-                R_TRY(MakePath(std::addressof(path), StatusPath));
-                static_cast<void>(sd.DeleteFile(path));
-
-                const s64 size = std::strlen(text);
-                R_TRY(sd.CreateFile(path, size));
-                std::unique_ptr<fs::fsa::IFile> file;
-                R_TRY(sd.OpenFile(std::addressof(file), path, fs::OpenMode_Write));
-                R_RETURN(file->Write(0, text, size, fs::WriteOption::Flush));
-            };
-            if (const Result res = write(); R_FAILED(res)) {
-                Log("[fs] LayeredFS: could not write status.txt (%x)\n", res.GetValue());
-            }
+            return g_config.modules_attach;
         }
 
         /* A growing list of paths, each with its file's size and an offset. */
@@ -495,14 +479,12 @@ namespace ams::fssrv::emu {
 
                 size_t GetLooseFileCount() const { return m_loose.GetCount(); }
 
-                void FormatStatus(char *dst, size_t size, const char *contents_path) const {
-                    char image[0x40] = "";
-                    if (m_image != nullptr && m_image->GetPartCount() > 0) {
-                        util::TSNPrintf(image, sizeof(image), ", romfs.bin in %zu part%s", m_image->GetPartCount(), m_image->GetPartCount() == 1 ? "" : "s");
-                    } else if (m_image != nullptr) {
-                        util::TSNPrintf(image, sizeof(image), ", romfs.bin");
-                    }
-                    util::TSNPrintf(dst, size, "LayeredFS: on\nLast game: mods read from sdmc:%s/ (%zu loose RomFS files%s%s)\n", contents_path, m_loose.GetCount(), image, m_replaces ? ", replacing the game's RomFS" : "");
+                void Describe(fssrv::sf::KaihenModSummary *out) const {
+                    out->loose_files    = m_loose.GetCount();
+                    out->has_image      = m_image != nullptr;
+                    out->image_parts    = m_image != nullptr ? m_image->GetPartCount() : 0;
+                    out->image_replaces = m_replaces;
+                    out->input_files    = m_loose.GetCount() + m_image_files.GetCount();
                 }
 
                 Result GetSize(s64 *out, fs::IStorage &base) {
@@ -593,218 +575,8 @@ namespace ams::fssrv::emu {
         constinit os::SdkMutex g_view_mutex;
         constinit u64 g_view_program_id = 0;
         constinit std::weak_ptr<DataView> g_view;
-
-        /* The ExeFS side. The loader opens files by name; it never lists them. */
-        constexpr size_t CodeFilesMax = 64;
-
-        struct CodeFileList {
-            fs::DirectoryEntry entries[CodeFilesMax];
-            size_t count;
-
-            Result Load(fs::fsa::IFileSystem &fs, const char *folder) {
-                count = 0;
-                fs::Path path;
-                R_TRY(MakePath(std::addressof(path), folder));
-                std::unique_ptr<fs::fsa::IDirectory> directory;
-                R_TRY(fs.OpenDirectory(std::addressof(directory), path, fs::OpenDirectoryMode_File));
-                s64 read = 0;
-                R_TRY(directory->Read(std::addressof(read), entries, CodeFilesMax));
-                count = read;
-                R_SUCCEED();
-            }
-        };
-
-        class LayeredCodeFileSystem : public fs::fsa::IFileSystem, public fs::impl::Newable {
-            private:
-                FileSystemPointer m_native;
-                FileSystemPointer m_sd;
-                FileSystemPointer m_package;
-                char m_exefs_path[ContentsPathSize + 0x10];
-                CodeFileList m_native_files;
-                CodeFileList m_loose_files;
-                CodeFileList m_package_files;
-                /* The loose files that are not stubs, as the view numbers them. */
-                LayeredFs::CodeFsFileSpec m_loose_specs[CodeFilesMax];
-                LayeredFs::CodeFsViewEntry m_view[CodeFilesMax];
-                size_t m_view_count;
-            private:
-                struct PolicyLayout {
-                    u32 acid_offset, acid_size, aci_offset, aci_size;
-                };
-
-                static Result ReadPolicy(std::unique_ptr<u8[]> *out, PolicyLayout *out_layout, fs::fsa::IFile &file) {
-                    constexpr s64 PolicySizeMax = 0x4000;
-                    s64 size;
-                    R_TRY(file.GetSize(std::addressof(size)));
-                    R_UNLESS(0x80 <= size && size <= PolicySizeMax, fs::ResultInvalidSize());
-                    auto data = std::unique_ptr<u8[]>(new (std::nothrow) u8[size]);
-                    R_UNLESS(data != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
-                    size_t read = 0;
-                    R_TRY(file.Read(std::addressof(read), 0, data.get(), size, fs::ReadOption::None));
-                    R_UNLESS(read == static_cast<size_t>(size) && std::memcmp(data.get(), "META", 4) == 0, fs::ResultDataCorrupted());
-
-                    u32 fields[4];
-                    std::memcpy(fields, data.get() + 0x70, sizeof(fields));
-                    *out_layout = { .acid_offset = fields[2], .acid_size = fields[3], .aci_offset = fields[0], .aci_size = fields[1] };
-                    const auto fits = [&](u32 ofs, u32 len) { return ofs >= 0x80 && len > 0 && ofs <= size && len <= size - ofs; };
-                    R_UNLESS(fits(out_layout->acid_offset, out_layout->acid_size) && fits(out_layout->aci_offset, out_layout->aci_size), fs::ResultDataCorrupted());
-                    *out = std::move(data);
-                    R_SUCCEED();
-                }
-
-                /* Whether the mod's main.npdm has the ACID and ACI0 of the game's own. */
-                bool HasLoosePolicy() {
-                    const auto compare = [&]() -> Result {
-                        fs::Path path;
-                        R_TRY(MakePath(std::addressof(path), "/main.npdm"));
-                        std::unique_ptr<fs::fsa::IFile> own, mod;
-                        R_TRY(m_native->OpenFile(std::addressof(own), path, fs::OpenMode_Read));
-                        R_TRY(OpenSdFile(std::addressof(mod), *m_sd, m_exefs_path, "/main.npdm"));
-
-                        std::unique_ptr<u8[]> own_data, mod_data;
-                        PolicyLayout own_layout, mod_layout;
-                        R_TRY(ReadPolicy(std::addressof(own_data), std::addressof(own_layout), *own));
-                        R_TRY(ReadPolicy(std::addressof(mod_data), std::addressof(mod_layout), *mod));
-                        const bool same = own_layout.acid_size == mod_layout.acid_size && own_layout.aci_size == mod_layout.aci_size &&
-                                          std::memcmp(own_data.get() + own_layout.acid_offset, mod_data.get() + mod_layout.acid_offset, own_layout.acid_size) == 0 &&
-                                          std::memcmp(own_data.get() + own_layout.aci_offset, mod_data.get() + mod_layout.aci_offset, own_layout.aci_size) == 0;
-                        R_UNLESS(same, fs::ResultDataCorrupted());
-                        R_SUCCEED();
-                    };
-                    return R_SUCCEEDED(compare());
-                }
-
-                Result OpenPackage(const char *path) {
-                    std::unique_ptr<fs::fsa::IFile> file;
-                    R_TRY(OpenSdFile(std::addressof(file), *m_sd, path));
-                    std::shared_ptr<fs::IStorage> storage = fssystem::AllocateShared<fs::FileStorage>(std::move(file));
-                    R_UNLESS(storage != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
-                    auto package = fssystem::AllocateShared<fssystem::PartitionFileSystem>();
-                    R_UNLESS(package != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
-                    R_TRY(package->Initialize(std::move(storage)));
-                    m_package = std::move(package);
-                    R_RETURN(m_package_files.Load(*m_package, "/"));
-                }
-
-                static void MakeSpecs(LayeredFs::CodeFsFileSpec *out, const CodeFileList &list) {
-                    for (size_t i = 0; i < list.count; ++i) {
-                        out[i] = { list.entries[i].name, static_cast<u64>(list.entries[i].file_size) };
-                    }
-                }
-            public:
-                LayeredCodeFileSystem() : m_exefs_path(), m_view_count(0) {
-                    m_native_files.count  = 0;
-                    m_loose_files.count   = 0;
-                    m_package_files.count = 0;
-                }
-
-                /* False in *out_modded when the game has no code mods. */
-                Result Initialize(bool *out_modded, FileSystemPointer native, FileSystemPointer sd, const char *contents_path) {
-                    m_native = std::move(native);
-                    m_sd     = std::move(sd);
-                    util::TSNPrintf(m_exefs_path, sizeof(m_exefs_path), "%s/exefs", contents_path);
-
-                    fs::DirectoryEntryType type;
-                    if (GetSdEntryType(std::addressof(type), *m_sd, m_exefs_path) && type == fs::DirectoryEntryType_Directory) {
-                        R_TRY(m_loose_files.Load(*m_sd, m_exefs_path));
-                    }
-                    char package_path[ContentsPathSize + 0x10];
-                    util::TSNPrintf(package_path, sizeof(package_path), "%s/exefs.nsp", contents_path);
-                    const bool has_package = GetSdEntryType(std::addressof(type), *m_sd, package_path) && type == fs::DirectoryEntryType_File;
-                    if (has_package) {
-                        R_TRY(this->OpenPackage(package_path));
-                    }
-
-                    *out_modded = has_package || m_loose_files.count > 0;
-                    if (!*out_modded) {
-                        R_SUCCEED();
-                    }
-
-                    R_TRY(m_native_files.Load(*m_native, "/"));
-
-                    /* "<name>.stub" hides <name>. */
-                    constexpr const char StubSuffix[] = ".stub";
-                    constexpr size_t StubSuffixLength = sizeof(StubSuffix) - 1;
-                    const char *stubs[CodeFilesMax];
-                    size_t stub_count = 0, loose_count = 0;
-                    for (size_t i = 0; i < m_loose_files.count; ++i) {
-                        auto &entry = m_loose_files.entries[i];
-                        const size_t len = std::strlen(entry.name);
-                        if (len > StubSuffixLength && std::strcmp(entry.name + len - StubSuffixLength, StubSuffix) == 0) {
-                            entry.name[len - StubSuffixLength] = 0;
-                            stubs[stub_count++] = entry.name;
-                        } else {
-                            m_loose_specs[loose_count++] = { entry.name, static_cast<u64>(entry.file_size) };
-                        }
-                    }
-
-                    LayeredFs::CodeFsFileSpec native_specs[CodeFilesMax], package_specs[CodeFilesMax];
-                    MakeSpecs(native_specs, m_native_files);
-                    MakeSpecs(package_specs, m_package_files);
-
-                    const LayeredFs::CodeFsViewSources sources = {
-                        .native        = native_specs,
-                        .native_count  = m_native_files.count,
-                        .package       = package_specs,
-                        .package_count = m_package_files.count,
-                        .has_package   = has_package,
-                        .loose         = m_loose_specs,
-                        .loose_count   = loose_count,
-                        .stubs         = stubs,
-                        .stub_count    = stub_count,
-                        .loose_policy  = this->HasLoosePolicy(),
-                    };
-                    const auto result = LayeredFs::buildCodeFsView(sources, m_view, CodeFilesMax, std::addressof(m_view_count));
-                    if (result != LayeredFs::CodeFsViewResult::Success) {
-                        Log("[fs] LayeredFS: the code files do not make a program (%d)\n", static_cast<int>(result));
-                        R_THROW(fs::ResultDataCorrupted());
-                    }
-                    for (size_t i = 0; i < m_view_count; ++i) {
-                        if (m_view[i].source != LayeredFs::CodeFsSource::Native) {
-                            Log("[fs] LayeredFS: %s from the mod's %s\n", m_view[i].name, m_view[i].source == LayeredFs::CodeFsSource::Package ? "exefs.nsp" : "exefs");
-                        }
-                    }
-                    R_SUCCEED();
-                }
-            private:
-                virtual Result DoOpenFile(std::unique_ptr<fs::fsa::IFile> *out_file, const fs::Path &path, fs::OpenMode mode) override {
-                    R_UNLESS(mode == fs::OpenMode_Read, fs::ResultInvalidOpenMode());
-                    const auto *entry = LayeredFs::findCodeFsViewEntry(m_view, m_view_count, path.GetString());
-                    R_UNLESS(entry != nullptr, fs::ResultPathNotFound());
-
-                    fs::Path source_path;
-                    switch (entry->source) {
-                        case LayeredFs::CodeFsSource::Native:
-                            R_RETURN(m_native->OpenFile(out_file, path, mode));
-                        case LayeredFs::CodeFsSource::Loose:
-                            R_TRY(source_path.InitializeWithFormat("%s/%s", m_exefs_path, m_loose_specs[entry->source_index].name));
-                            R_TRY(source_path.Normalize(fs::PathFlags{}));
-                            R_RETURN(m_sd->OpenFile(out_file, source_path, mode));
-                        case LayeredFs::CodeFsSource::Package:
-                            R_TRY(MakePath(std::addressof(source_path), "/", m_package_files.entries[entry->source_index].name));
-                            R_RETURN(m_package->OpenFile(out_file, source_path, mode));
-                        default:
-                            R_THROW(fs::ResultPathNotFound());
-                    }
-                }
-
-                virtual Result DoGetEntryType(fs::DirectoryEntryType *out, const fs::Path &path) override {
-                    R_UNLESS(LayeredFs::findCodeFsViewEntry(m_view, m_view_count, path.GetString()) != nullptr, fs::ResultPathNotFound());
-                    *out = fs::DirectoryEntryType_File;
-                    R_SUCCEED();
-                }
-
-                virtual Result DoOpenDirectory(std::unique_ptr<fs::fsa::IDirectory> *, const fs::Path &, fs::OpenDirectoryMode) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoCreateFile(const fs::Path &, s64, int) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoDeleteFile(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoCreateDirectory(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoDeleteDirectory(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoDeleteDirectoryRecursively(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoCleanDirectoryRecursively(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoRenameFile(const fs::Path &, const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoRenameDirectory(const fs::Path &, const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
-                virtual Result DoCommit() override { R_SUCCEED(); }
-        };
+        constinit fssrv::sf::KaihenModSummary g_mod_summary = {};
+        constinit std::shared_ptr<fs::IStorage> g_kept_mods;
 
         Result ApplyDataModsImpl(std::shared_ptr<fs::IStorage> *storage, ncm::ProgramId program_id) {
             std::scoped_lock lk(g_view_mutex);
@@ -813,10 +585,6 @@ namespace ams::fssrv::emu {
             if (view == nullptr) {
                 FileSystemPointer sd;
                 R_TRY(OpenSdCard(std::addressof(sd)));
-                if (!ReadConfig(*sd).layered_fs_enabled) {
-                    WriteStatus(*sd, "LayeredFS: off, because [layeredfs] enabled = 0 in sdmc:/kaihen/config/kaihen.ini.\n");
-                    R_SUCCEED();
-                }
 
                 char contents_path[ContentsPathSize];
                 MakeContentsPath(contents_path, program_id);
@@ -826,13 +594,8 @@ namespace ams::fssrv::emu {
 
                 const auto start = os::GetSystemTick();
                 const Result res = view->Initialize(sd, contents_path, **storage);
-                char status[0x180];
-                if (R_SUCCEEDED(res)) {
-                    view->FormatStatus(status, sizeof(status), contents_path);
-                } else {
-                    util::TSNPrintf(status, sizeof(status), "LayeredFS: on\nLast game: the mods in sdmc:%s/ could not be used (result 0x%x)\n", contents_path, res.GetValue());
-                }
-                WriteStatus(*sd, status);
+                view->Describe(std::addressof(g_mod_summary));
+                g_mod_summary.result = res.GetValue();
                 R_TRY(res);
                 R_SUCCEED_IF(view->IsEmpty());
 
@@ -847,28 +610,392 @@ namespace ams::fssrv::emu {
             R_SUCCEED();
         }
 
-        Result ApplyCodeModsImpl(FileSystemPointer *fs, ncm::ProgramId program_id) {
+        /* The ExeFS side. kaiHEN's code reaches FS's objects through these methods. */
+        constexpr u32 InvalidObjectResult = 0xD401;
+
+        u32 OpenFileMethod(void *filesystem, LayeredFs::CodeFsFileOutput *out, const char *path, u32 mode) {
+            const auto open = [&]() -> Result {
+                fs::Path fs_path;
+                R_TRY(MakePath(std::addressof(fs_path), path));
+                std::unique_ptr<fs::fsa::IFile> file;
+                R_TRY(static_cast<fs::fsa::IFileSystem *>(filesystem)->OpenFile(std::addressof(file), fs_path, static_cast<fs::OpenMode>(mode)));
+                *out->value = file.release();
+                R_SUCCEED();
+            };
+            return open().GetValue();
+        }
+
+        u32 ReadFileMethod(void *file, u64 *out_count, s64 offset, const LayeredFs::CodeFsFileBuffer *buffer, s64 size, u32) {
+            if (size < 0 || static_cast<u64>(size) > buffer->capacity) {
+                return InvalidObjectResult;
+            }
+            size_t read = 0;
+            const Result res = static_cast<fs::fsa::IFile *>(file)->Read(std::addressof(read), offset, buffer->data, size, fs::ReadOption::None);
+            *out_count = read;
+            return res.GetValue();
+        }
+
+        u32 GetFileSizeMethod(void *file, s64 *out) { return static_cast<fs::fsa::IFile *>(file)->GetSize(out).GetValue(); }
+        void ReleaseFileMethod(void *file) { delete static_cast<fs::fsa::IFile *>(file); }
+
+        u32 OpenDirectoryMethod(void *filesystem, LayeredFs::CodeFsDirectoryOutput *out, const char *path, u32 mode) {
+            const auto open = [&]() -> Result {
+                fs::Path fs_path;
+                R_TRY(MakePath(std::addressof(fs_path), path));
+                std::unique_ptr<fs::fsa::IDirectory> directory;
+                R_TRY(static_cast<fs::fsa::IFileSystem *>(filesystem)->OpenDirectory(std::addressof(directory), fs_path, static_cast<fs::OpenDirectoryMode>(mode)));
+                *out->value = directory.release();
+                R_SUCCEED();
+            };
+            return open().GetValue();
+        }
+
+        u32 ReadDirectoryMethod(void *directory, u64 *out_count, const LayeredFs::CodeFsDirectoryBuffer *buffer) {
+            static_assert(sizeof(fs::DirectoryEntry) == sizeof(LayeredFs::CodeFsDirectoryEntry));
+            static_assert(offsetof(fs::DirectoryEntry, type) == offsetof(LayeredFs::CodeFsDirectoryEntry, type));
+            static_assert(offsetof(fs::DirectoryEntry, file_size) == offsetof(LayeredFs::CodeFsDirectoryEntry, file_size));
+            s64 count = 0;
+            const Result res = static_cast<fs::fsa::IDirectory *>(directory)->Read(std::addressof(count), static_cast<fs::DirectoryEntry *>(buffer->data), buffer->capacity / sizeof(fs::DirectoryEntry));
+            *out_count = count;
+            return res.GetValue();
+        }
+
+        void ReleaseDirectoryMethod(void *directory) { delete static_cast<fs::fsa::IDirectory *>(directory); }
+
+        constexpr LayeredFs::CodeFsFileMethods FileMethods = { OpenFileMethod, ReadFileMethod, GetFileSizeMethod, ReleaseFileMethod };
+        constexpr LayeredFs::CodeFsDirectoryMethods DirectoryMethods = { OpenDirectoryMethod, ReadDirectoryMethod, ReleaseDirectoryMethod };
+
+        class ReadOnlyFileBase : public fs::fsa::IFile, public fs::impl::Newable {
+            public:
+                virtual ams::sf::cmif::DomainObjectId GetDomainObjectId() const override { return ams::sf::cmif::InvalidDomainObjectId; }
+            private:
+                virtual Result DoFlush() override { R_SUCCEED(); }
+                virtual Result DoWrite(s64, const void *, size_t, const fs::WriteOption &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoSetSize(s64) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoOperateRange(void *, size_t, fs::OperationId, s64, s64, const void *, size_t) override { R_THROW(fs::ResultUnsupportedOperation()); }
+        };
+
+        /* A member of a package: a part of the package's file. */
+        class PackageMemberFile final : public ReadOnlyFileBase {
+            private:
+                std::unique_ptr<fs::fsa::IFile> m_file;
+                s64 m_offset;
+                s64 m_size;
+            public:
+                PackageMemberFile(std::unique_ptr<fs::fsa::IFile> file, s64 offset, s64 size) : m_file(std::move(file)), m_offset(offset), m_size(size) { /* ... */ }
+            private:
+                virtual Result DoGetSize(s64 *out) override {
+                    *out = m_size;
+                    R_SUCCEED();
+                }
+
+                virtual Result DoRead(size_t *out, s64 offset, void *buffer, size_t size, const fs::ReadOption &option) override {
+                    R_UNLESS(0 <= offset && offset <= m_size, fs::ResultOutOfRange());
+                    R_RETURN(m_file->Read(out, m_offset + offset, buffer, std::min<s64>(size, m_size - offset), option));
+                }
+        };
+
+        /* An NSO with IPS patches applied, as codefs_ips_runtime.cpp serves it. */
+        class PatchedNsoFile final : public ReadOnlyFileBase {
+            private:
+                static constexpr u64 PatchBytesLimit     = 0x1000000;
+                static constexpr size_t PatchRecordLimit = 8192;
+
+                struct Allocation {
+                    Allocation *next;
+                    alignas(16) u8 data[];
+                };
+            private:
+                std::unique_ptr<fs::fsa::IFile> m_file;
+                Allocation *m_allocations;
+                LayeredFs::NsoVirtualView m_view;
+                LayeredFs::NsoIpsList m_patches;
+                LayeredFs::NsoLz4Decoder *m_decoder;
+                os::SdkMutex m_mutex;
+            private:
+                static void *Allocate(void *context, size_t size) {
+                    auto *self = static_cast<PatchedNsoFile *>(context);
+                    auto *allocation = static_cast<Allocation *>(LayeredFs::allocateZeroed(1, sizeof(Allocation) + size));
+                    if (allocation == nullptr) {
+                        return nullptr;
+                    }
+                    allocation->next   = self->m_allocations;
+                    self->m_allocations = allocation;
+                    return allocation->data;
+                }
+
+                static bool ReadExact(fs::fsa::IFile &file, s64 offset, void *buffer, size_t size) {
+                    size_t read = 0;
+                    return R_SUCCEEDED(file.Read(std::addressof(read), offset, buffer, size, fs::ReadOption::None)) && read == size;
+                }
+
+                static bool ReadSource(void *context, u64 offset, void *buffer, size_t size) {
+                    return ReadExact(*static_cast<PatchedNsoFile *>(context)->m_file, offset, buffer, size);
+                }
+
+                bool LoadPatch(fs::fsa::IFileSystem &sd, const LayeredFs::CodeFsPatchFile &patch, u64 *total) {
+                    if (patch.size < 8 || patch.size > PatchBytesLimit || patch.size > PatchBytesLimit - *total) {
+                        return false;
+                    }
+                    std::unique_ptr<fs::fsa::IFile> file;
+                    s64 size = 0;
+                    if (R_FAILED(OpenSdFile(std::addressof(file), sd, patch.path)) || R_FAILED(file->GetSize(std::addressof(size))) || static_cast<u64>(size) != patch.size) {
+                        return false;
+                    }
+                    auto *bytes = static_cast<u8 *>(Allocate(this, size));
+                    if (bytes == nullptr || !ReadExact(*file, 0, bytes, size) || LayeredFs::appendNsoIpsRecords(std::addressof(m_patches), bytes, size, Allocate, this, PatchRecordLimit) != LayeredFs::NsoIpsStatus::Success) {
+                        return false;
+                    }
+                    *total += patch.size;
+                    return true;
+                }
+
+                bool Initialize(fs::fsa::IFileSystem &sd, const LayeredFs::CodeFsMountWorkspace &workspace, const u8 *header, u64 file_size) {
+                    u64 total = 0;
+                    for (size_t i = 0; i < workspace.patch_count; ++i) {
+                        if (LayeredFs::nsoIpsNameMatchesBuildId(workspace.patches[i].path, header + 0x40) && !this->LoadPatch(sd, workspace.patches[i], std::addressof(total))) {
+                            return false;
+                        }
+                    }
+                    if (m_patches.count == 0) {
+                        return false;
+                    }
+                    const LayeredFs::NsoSource source = { this, ReadSource, file_size };
+                    if (LayeredFs::buildNsoVirtualView(std::addressof(m_view), source, m_patches.first) != LayeredFs::NsoViewStatus::Success) {
+                        return false;
+                    }
+                    if (m_view.original_flags & 7) {
+                        m_decoder = static_cast<LayeredFs::NsoLz4Decoder *>(Allocate(this, sizeof(*m_decoder)));
+                        return m_decoder != nullptr;
+                    }
+                    return true;
+                }
+            public:
+                PatchedNsoFile() : m_file(), m_allocations(nullptr), m_view(), m_patches(), m_decoder(nullptr), m_mutex() { /* ... */ }
+
+                virtual ~PatchedNsoFile() override {
+                    while (m_allocations != nullptr) {
+                        auto *next = m_allocations->next;
+                        LayeredFs::release(m_allocations);
+                        m_allocations = next;
+                    }
+                }
+
+                /* Leaves the file as it is when no patch is for it, or one cannot be used. */
+                static void Apply(std::unique_ptr<fs::fsa::IFile> *file, fs::fsa::IFileSystem &sd, const LayeredFs::CodeFsMountWorkspace &workspace) {
+                    s64 size = 0;
+                    u8 header[LayeredFs::NsoHeaderSize];
+                    if (R_FAILED((*file)->GetSize(std::addressof(size))) || size < static_cast<s64>(sizeof(header)) || !ReadExact(**file, 0, header, sizeof(header)) || std::memcmp(header, "NSO0", 4) != 0) {
+                        return;
+                    }
+                    bool matched = false;
+                    for (size_t i = 0; i < workspace.patch_count && !matched; ++i) {
+                        matched = LayeredFs::nsoIpsNameMatchesBuildId(workspace.patches[i].path, header + 0x40);
+                    }
+                    if (!matched) {
+                        return;
+                    }
+
+                    std::unique_ptr<PatchedNsoFile> patched(new PatchedNsoFile());
+                    if (patched == nullptr) {
+                        return;
+                    }
+                    patched->m_file = std::move(*file);
+                    if (patched->Initialize(sd, workspace, header, size)) {
+                        Log("[fs] LayeredFS: %zu IPS records applied\n", patched->m_patches.count);
+                        *file = std::move(patched);
+                    } else {
+                        Log("[fs] LayeredFS: the IPS patches for a module cannot be used\n");
+                        *file = std::move(patched->m_file);
+                    }
+                }
+            private:
+                virtual Result DoGetSize(s64 *out) override {
+                    *out = m_view.virtual_size;
+                    R_SUCCEED();
+                }
+
+                virtual Result DoRead(size_t *out, s64 offset, void *buffer, size_t size, const fs::ReadOption &) override {
+                    std::scoped_lock lk(m_mutex);
+                    LayeredFs::NsoVirtualReader reader = { m_decoder };
+                    R_UNLESS(LayeredFs::readNsoVirtualView(m_view, std::addressof(reader), offset, buffer, size, out) == LayeredFs::NsoViewStatus::Success, fs::ResultDataCorrupted());
+                    R_SUCCEED();
+                }
+        };
+
+        /* A game's code with its mods, or with the homebrew loader as its rtld. */
+        class LayeredCodeFileSystem : public fs::fsa::IFileSystem, public fs::impl::Newable {
+            private:
+                FileSystemPointer m_native;
+                FileSystemPointer m_sd;
+                LayeredFs::CodeFsMountWorkspace m_workspace;
+            public:
+                LayeredCodeFileSystem(FileSystemPointer native, FileSystemPointer sd) : m_native(std::move(native)), m_sd(std::move(sd)), m_workspace() { /* ... */ }
+
+                /* False when the game's own code runs. */
+                bool Initialize(ncm::ProgramId program_id, bool homebrew) {
+                    const auto prepared = homebrew ? LayeredFs::prepareCodeFsHomebrewMount(m_native.get(), m_sd.get(), program_id.value, FileMethods, DirectoryMethods, std::addressof(m_workspace))
+                                                   : LayeredFs::prepareCodeFsMount(m_native.get(), m_sd.get(), program_id.value, FileMethods, DirectoryMethods, std::addressof(m_workspace), AttachesModule(program_id));
+                    if (prepared.status != LayeredFs::CodeFsMountStatus::Ready || m_workspace.program_id != program_id.value) {
+                        if (m_workspace.loose_count > 0 || m_workspace.has_package) {
+                            Log("[fs] LayeredFS: %016lx: its code mods cannot be used (identity %d, scan %d, view %d)\n", program_id.value, static_cast<int>(prepared.identity_status), static_cast<int>(prepared.scan.status), static_cast<int>(prepared.view_result));
+                        }
+                        return false;
+                    }
+                    for (size_t i = 0; i < m_workspace.view_count; ++i) {
+                        const auto &entry = m_workspace.view[i];
+                        if (entry.source != LayeredFs::CodeFsSource::Native) {
+                            Log("[fs] LayeredFS: %s from the %s\n", entry.name, entry.source == LayeredFs::CodeFsSource::Package ? "mod's exefs.nsp" : entry.source == LayeredFs::CodeFsSource::Module ? "attach module" : homebrew ? "homebrew loader" : "mod's exefs");
+                        }
+                    }
+                    return true;
+                }
+            private:
+                const LayeredFs::CodeFsViewEntry *Find(const fs::Path &path) const {
+                    return LayeredFs::findCodeFsViewEntry(m_workspace.view, m_workspace.view_count, path.GetString());
+                }
+
+                virtual Result DoOpenFile(std::unique_ptr<fs::fsa::IFile> *out_file, const fs::Path &path, fs::OpenMode mode) override {
+                    R_UNLESS(mode == fs::OpenMode_Read, fs::ResultInvalidOpenMode());
+                    const auto *entry = this->Find(path);
+                    R_UNLESS(entry != nullptr, fs::ResultPathNotFound());
+
+                    if (entry->source == LayeredFs::CodeFsSource::Package) {
+                        const auto &member = m_workspace.package_files[entry->source_index];
+                        std::unique_ptr<fs::fsa::IFile> file;
+                        R_TRY(OpenSdFile(std::addressof(file), *m_sd, m_workspace.package_path));
+                        *out_file = std::unique_ptr<fs::fsa::IFile>(new PackageMemberFile(std::move(file), member.offset, member.size));
+                        R_UNLESS(*out_file != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+                        R_SUCCEED();
+                    }
+
+                    /* When the SD card's file cannot be opened, the game's own is used. */
+                    if (entry->source == LayeredFs::CodeFsSource::Module) {
+                        R_SUCCEED_IF(R_SUCCEEDED(OpenSdFile(out_file, *m_sd, m_workspace.module_path)));
+                    } else if (entry->source == LayeredFs::CodeFsSource::Loose) {
+                        if (m_workspace.rtld_path[0] != 0) {
+                            R_SUCCEED_IF(R_SUCCEEDED(OpenSdFile(out_file, *m_sd, m_workspace.rtld_path)));
+                        } else {
+                            char name[LayeredFs::CodeFsNameCapacity + 1];
+                            util::TSNPrintf(name, sizeof(name), "/%s", m_workspace.loose_specs[entry->source_index].name);
+                            R_SUCCEED_IF(R_SUCCEEDED(OpenSdFile(out_file, *m_sd, m_workspace.loose_path, name)));
+                        }
+                    }
+
+                    R_TRY(m_native->OpenFile(out_file, path, mode));
+                    if (m_workspace.patch_count > 0) {
+                        PatchedNsoFile::Apply(out_file, *m_sd, m_workspace);
+                    }
+                    R_SUCCEED();
+                }
+
+                virtual Result DoGetEntryType(fs::DirectoryEntryType *out, const fs::Path &path) override {
+                    if (path == "/") {
+                        R_RETURN(m_native->GetEntryType(out, path));
+                    }
+                    R_UNLESS(this->Find(path) != nullptr, fs::ResultPathNotFound());
+                    *out = fs::DirectoryEntryType_File;
+                    R_SUCCEED();
+                }
+
+                /* Loader opens the files by name; it never lists or changes them. */
+                virtual Result DoOpenDirectory(std::unique_ptr<fs::fsa::IDirectory> *out, const fs::Path &path, fs::OpenDirectoryMode mode) override { R_RETURN(m_native->OpenDirectory(out, path, mode)); }
+                virtual Result DoCreateFile(const fs::Path &, s64, int) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoDeleteFile(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoCreateDirectory(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoDeleteDirectory(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoDeleteDirectoryRecursively(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoCleanDirectoryRecursively(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoRenameFile(const fs::Path &, const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoRenameDirectory(const fs::Path &, const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoCommit() override { R_SUCCEED(); }
+        };
+
+        /* A program's own policy with a main from the SD card. */
+        class ReplacedMainFileSystem : public fs::fsa::IFileSystem, public fs::impl::Newable {
+            private:
+                FileSystemPointer m_native;
+                FileSystemPointer m_sd;
+                const char *m_sd_path;
+            public:
+                ReplacedMainFileSystem(FileSystemPointer native, FileSystemPointer sd, const char *sd_path) : m_native(std::move(native)), m_sd(std::move(sd)), m_sd_path(sd_path) { /* ... */ }
+            private:
+                virtual Result DoOpenFile(std::unique_ptr<fs::fsa::IFile> *out_file, const fs::Path &path, fs::OpenMode mode) override {
+                    R_UNLESS(mode == fs::OpenMode_Read, fs::ResultInvalidOpenMode());
+                    if (path == "/main") {
+                        R_RETURN(OpenSdFile(out_file, *m_sd, m_sd_path));
+                    }
+                    R_UNLESS(path == "/main.npdm", fs::ResultPathNotFound());
+                    R_RETURN(m_native->OpenFile(out_file, path, mode));
+                }
+
+                virtual Result DoGetEntryType(fs::DirectoryEntryType *out, const fs::Path &path) override {
+                    R_UNLESS(path == "/main" || path == "/main.npdm", fs::ResultPathNotFound());
+                    R_RETURN(m_native->GetEntryType(out, path));
+                }
+
+                virtual Result DoOpenDirectory(std::unique_ptr<fs::fsa::IDirectory> *, const fs::Path &, fs::OpenDirectoryMode) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoCreateFile(const fs::Path &, s64, int) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoDeleteFile(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoCreateDirectory(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoDeleteDirectory(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoDeleteDirectoryRecursively(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoCleanDirectoryRecursively(const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoRenameFile(const fs::Path &, const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoRenameDirectory(const fs::Path &, const fs::Path &) override { R_THROW(fs::ResultUnsupportedOperation()); }
+                virtual Result DoCommit() override { R_SUCCEED(); }
+        };
+
+        /* Opens a package on the SD card as a program's code. */
+        Result OpenCodePackage(FileSystemPointer *out, const char *path) {
             FileSystemPointer sd;
             R_TRY(OpenSdCard(std::addressof(sd)));
-            R_SUCCEED_IF(!ReadConfig(*sd).layered_fs_enabled);
-
-            char contents_path[ContentsPathSize];
-            MakeContentsPath(contents_path, program_id);
-
-            auto layered = fssystem::AllocateShared<LayeredCodeFileSystem>();
-            R_UNLESS(layered != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
-            bool modded = false;
-            R_TRY(layered->Initialize(std::addressof(modded), *fs, std::move(sd), contents_path));
-            if (modded) {
-                *fs = std::move(layered);
-            }
+            std::unique_ptr<fs::fsa::IFile> file;
+            R_TRY(OpenSdFile(std::addressof(file), *sd, path));
+            std::shared_ptr<fs::IStorage> storage = fssystem::AllocateShared<fs::FileStorage>(std::move(file));
+            R_UNLESS(storage != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+            auto package = fssystem::AllocateShared<fssystem::PartitionFileSystem>();
+            R_UNLESS(package != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
+            R_TRY(package->Initialize(std::move(storage)));
+            *out = std::move(package);
             R_SUCCEED();
+        }
+
+        /* What HEN asked for the next launches. */
+        constexpr const char GamePackagePath[] = "/kaihen/bin/game/exefs.nsp";
+        constexpr u8 GameAttributes = 1;
+
+        constinit os::SdkMutex g_launch_mutex;
+        constinit u32 g_launch_flags = 0;
+        constinit fssrv::sf::KaihenHomebrewLaunch g_launch = {};
+        constinit ncm::ProgramId g_package_program_id = {};
+        constinit u32 g_package_mounts = 0;
+        constinit char g_package_path[fs::EntryNameLengthMax + 1] = {};
+
+        enum class HomebrewMount {
+            None,
+            Switch1Game,
+            Package,
+        };
+
+        HomebrewMount ObserveGameMount(ncm::ProgramId program_id, fs::ContentAttributes attr) {
+            std::scoped_lock lk(g_launch_mutex);
+            if (!(g_launch_flags & HomebrewLaunchFlag_Armed) || (g_launch.program_id != 0 && g_launch.program_id != program_id.value)) {
+                return HomebrewMount::None;
+            }
+            g_launch.program_id = program_id.value;
+            ++g_launch.mounts;
+            if ((program_id.value >> 56) == 0x01) {
+                return (g_launch_flags & HomebrewLaunchFlag_Switch1Game) ? HomebrewMount::Switch1Game : HomebrewMount::None;
+            }
+            const bool is_package = (g_launch_flags & HomebrewLaunchFlag_Package) && static_cast<u8>(attr) == GameAttributes && g_launch.mounts == 2;
+            return is_package ? HomebrewMount::Package : HomebrewMount::None;
         }
 
     }
 
     void ApplyDataMods(std::shared_ptr<fs::IStorage> *storage, ncm::ProgramId program_id) {
-        if (!LayeredFs::isApplicationProgramId(program_id.value)) {
+        if (!g_layered_fs_enabled || !LayeredFs::isApplicationProgramId(program_id.value)) {
             return;
         }
         if (const Result res = ApplyDataModsImpl(storage, program_id); R_FAILED(res)) {
@@ -876,13 +1003,113 @@ namespace ams::fssrv::emu {
         }
     }
 
-    void ApplyCodeMods(std::shared_ptr<fs::fsa::IFileSystem> *fs, ncm::ProgramId program_id) {
+    void ApplyCodeMods(std::shared_ptr<fs::fsa::IFileSystem> *fs, ncm::ProgramId program_id, fs::ContentAttributes attr) {
         if (!LayeredFs::isApplicationProgramId(program_id.value)) {
             return;
         }
-        if (const Result res = ApplyCodeModsImpl(fs, program_id); R_FAILED(res)) {
-            Log("[fs] LayeredFS: %016lx runs without its code mods (%x)\n", program_id.value, res.GetValue());
+
+        const HomebrewMount homebrew = ObserveGameMount(program_id, attr);
+        if (homebrew == HomebrewMount::Package) {
+            const Result res = OpenCodePackage(fs, GamePackagePath);
+            Log("[fs] %016lx starts the homebrew loader (%x)\n", program_id.value, res.GetValue());
+            if (R_SUCCEEDED(res)) {
+                return;
+            }
         }
+        if (!g_layered_fs_enabled) {
+            return;
+        }
+
+        FileSystemPointer sd;
+        if (R_FAILED(OpenSdCard(std::addressof(sd)))) {
+            return;
+        }
+        auto layered = fssystem::AllocateShared<LayeredCodeFileSystem>(*fs, std::move(sd));
+        if (layered != nullptr && layered->Initialize(program_id, homebrew == HomebrewMount::Switch1Game)) {
+            *fs = std::move(layered);
+        }
+    }
+
+    void ApplySystemCodeOverride(std::shared_ptr<fs::fsa::IFileSystem> *fs, ncm::ProgramId program_id) {
+        {
+            std::scoped_lock lk(g_launch_mutex);
+            if (g_package_path[0] != 0 && g_package_program_id == program_id && ++g_package_mounts == 2) {
+                const Result res = OpenCodePackage(fs, g_package_path);
+                Log("[fs] %016lx: running sdmc:%s (%x)\n", program_id.value, g_package_path, res.GetValue());
+                if (R_SUCCEEDED(res)) {
+                    return;
+                }
+            }
+        }
+
+        const char *sd_path;
+        switch (program_id.value) {
+            case 0x0400000000000037: sd_path = "/kaihen/bin/ro/main"; break;
+            case 0x040000000000003A: sd_path = "/kaihen/bin/hen/main"; break;
+            default: return;
+        }
+
+        FileSystemPointer sd;
+        fs::DirectoryEntryType type;
+        if (R_FAILED(OpenSdCard(std::addressof(sd))) || !GetSdEntryType(std::addressof(type), *sd, sd_path) || type != fs::DirectoryEntryType_File) {
+            return;
+        }
+        auto replaced = fssystem::AllocateShared<ReplacedMainFileSystem>(*fs, std::move(sd), sd_path);
+        if (replaced != nullptr) {
+            *fs = std::move(replaced);
+            Log("[fs] %016lx: running sdmc:%s\n", program_id.value, sd_path);
+        }
+    }
+
+    Result SetLayeredFsEnabled(bool enabled) {
+        if (enabled) {
+            FileSystemPointer sd;
+            R_TRY(OpenSdCard(std::addressof(sd)));
+            std::scoped_lock lk(g_config_mutex);
+            ReadConfig(std::addressof(g_config), *sd);
+        }
+        g_layered_fs_enabled = enabled;
+        Log("[fs] LayeredFS: %s\n", enabled ? "on" : "off");
+        R_SUCCEED();
+    }
+
+    void SetHomebrewLaunch(u32 flags) {
+        std::scoped_lock lk(g_launch_mutex);
+        g_launch_flags = flags;
+        g_launch       = {};
+    }
+
+    fssrv::sf::KaihenHomebrewLaunch GetHomebrewLaunch() {
+        std::scoped_lock lk(g_launch_mutex);
+        return g_launch;
+    }
+
+    Result SetCodePackage(const char *path, ncm::ProgramId program_id) {
+        if (path[0] != 0) {
+            FileSystemPointer package;
+            R_TRY(OpenCodePackage(std::addressof(package), path));
+        }
+        std::scoped_lock lk(g_launch_mutex);
+        util::Strlcpy(g_package_path, path, sizeof(g_package_path));
+        g_package_program_id = program_id;
+        g_package_mounts     = 0;
+        R_SUCCEED();
+    }
+
+    void KeepMods(fssrv::sf::KaihenModSummary *out, std::shared_ptr<fs::IStorage> storage, Result result) {
+        std::scoped_lock lk(g_view_mutex);
+        g_kept_mods = std::move(storage);
+        *out = g_mod_summary;
+        if (R_FAILED(result)) {
+            out->result = result.GetValue();
+        }
+    }
+
+    void ReleaseMods() {
+        std::shared_ptr<fs::IStorage> released;
+        std::scoped_lock lk(g_view_mutex);
+        std::swap(released, g_kept_mods);
+        g_mod_summary = {};
     }
 
 }

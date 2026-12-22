@@ -458,6 +458,15 @@ namespace ams::fs {
                 AMS_ABORT("TODO");
             }
 
+            /* [NOT STOCK] kaiHEN's own programs send these. */
+            Result KaihenSetLayeredFsEnabled(u32) { AMS_ABORT("Not used"); }
+            Result KaihenSetHomebrewLaunch(u32) { AMS_ABORT("Not used"); }
+            Result KaihenGetHomebrewLaunch(ams::sf::Out<fssrv::sf::KaihenHomebrewLaunch>) { AMS_ABORT("Not used"); }
+            Result KaihenSetCodePackage(const fssrv::sf::FspPath &, ncm::ProgramId) { AMS_ABORT("Not used"); }
+            Result KaihenPrepareMods(ams::sf::Out<fssrv::sf::KaihenModSummary>, ncm::ProgramId) { AMS_ABORT("Not used"); }
+            Result KaihenGetProcessHandle(ams::sf::OutCopyHandle) { AMS_ABORT("Not used"); }
+            Result KaihenOpenLoaderRoot(ams::sf::Out<ams::sf::SharedPointer<fssrv::sf::IFileSystemProxyForLoader>>) { AMS_ABORT("Not used"); }
+
             Result NotifyErrorContextServiceReady() {
                 AMS_ABORT("TODO");
             }
