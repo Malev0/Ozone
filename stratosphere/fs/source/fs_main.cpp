@@ -195,7 +195,7 @@ namespace ams {
 
                     virtual Result OpenSdCardFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out) override {
                         R_UNLESS(g_sd_card_root[0] != 0, fs::ResultSdCardAccessFailed());
-                        auto fs = fssystem::AllocateShared<HostFileSystem>(g_sd_card_root);
+                        auto fs = fssystem::AllocateShared<HostFileSystem>(g_sd_card_root, true);
                         R_UNLESS(fs != nullptr, fs::ResultAllocationMemoryFailedInFileSystemProxyImplA());
                         *out = std::move(fs);
                         R_SUCCEED();

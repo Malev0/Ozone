@@ -29,11 +29,18 @@ namespace ams::fs::emu::semihosting {
         Operation_Read   = 0x06,
         Operation_Seek   = 0x0A,
         Operation_FLen   = 0x0C,
+        Operation_Remove = 0x0E,
+        Operation_Rename = 0x0F,
+
+        /* QEMU's own additions for the SD card. */
+        Operation_FTruncate = 0x100,
+        Operation_MakeDir   = 0x101,
     };
 
-    /* Open modes, as in fopen: 1 is "rb", 3 is "r+b". */
+    /* Open modes, as in fopen: 1 is "rb", 3 is "r+b", 5 is "wb". */
     constexpr inline u64 OpenMode_ReadBinary      = 1;
     constexpr inline u64 OpenMode_ReadWriteBinary = 3;
+    constexpr inline u64 OpenMode_CreateBinary    = 5;
 
     ALWAYS_INLINE s64 Call(Operation op, const void *param) {
         register u64 x0 __asm__("x0") = op;
@@ -72,6 +79,27 @@ namespace ams::fs::emu::semihosting {
     inline s64 GetLength(s64 handle) {
         const u64 params[1] = { static_cast<u64>(handle) };
         return Call(Operation_FLen, params);
+    }
+
+    inline bool SetLength(s64 handle, s64 size) {
+        const u64 params[2] = { static_cast<u64>(handle), static_cast<u64>(size) };
+        return Call(Operation_FTruncate, params) == 0;
+    }
+
+    inline bool MakeDirectory(const char *path) {
+        const u64 params[2] = { reinterpret_cast<u64>(path), std::strlen(path) };
+        return Call(Operation_MakeDir, params) == 0;
+    }
+
+    /* A file, or an empty directory. */
+    inline bool Remove(const char *path) {
+        const u64 params[2] = { reinterpret_cast<u64>(path), std::strlen(path) };
+        return Call(Operation_Remove, params) == 0;
+    }
+
+    inline bool Rename(const char *from, const char *to) {
+        const u64 params[4] = { reinterpret_cast<u64>(from), std::strlen(from), reinterpret_cast<u64>(to), std::strlen(to) };
+        return Call(Operation_Rename, params) == 0;
     }
 
     inline void Print(const char *str) {
