@@ -40,8 +40,15 @@ namespace ams::pm::impl {
         constexpr u64 BaseAppletThreads       = 96;
         constexpr u64 BaseSystemThreads       = 800 - BaseAppletThreads - BaseApplicationThreads;
 
+        #if defined(ATMOSPHERE_BOARD_NINTENDO_OUNCE)
+        /* An application has 300 threads on a retail console (297 free with 3 in use). The system's limit is */
+        /* not known: it gets what is left of the 1536 threads the kernel has room for.                       */
+        constexpr s64 ExtraSystemThreads      = 980 - BaseSystemThreads;
+        constexpr s64 ExtraApplicationThreads = 300 - BaseApplicationThreads;
+        #else
         constexpr s64 ExtraSystemThreads      = 1024 - BaseSystemThreads;
         constexpr s64 ExtraApplicationThreads = 256 - BaseApplicationThreads;
+        #endif
         constexpr s64 ExtraAppletThreads      = 256 - BaseAppletThreads;
 
         /* Switch 2 applets share more transfer memories: the software keyboard over the user applet over HOME needs over 32. */
@@ -437,10 +444,8 @@ namespace ams::pm::impl {
             /* pass the 608 a system pool gets before pm:shell BoostSystemThreadResourceLimit: fatal */
             /* (one of the last to start) then fails svcCreateThread with LimitReached. pgl only     */
             /* asks for the boosts when settings that retail firmware lacks are set, so the console's */
-            /* limits must start higher. An application there still has 297 threads free, so its     */
-            /* limit is at least that. The exact limits are not known: grant all of the extra threads */
-            /* at start-up (256 for an application, which is what the kernel's thread slab allows).  */
-            /* A later boost finds nothing left to add.                                             */
+            /* limits must start higher. An application's is 300 there; the others are not known.     */
+            /* Grant all of the extra threads at start-up. A later boost finds nothing left to add.  */
             std::scoped_lock lk(g_resource_limit_lock);
             R_ABORT_UNLESS(BoostThreadResourceLimitLocked(ResourceLimitGroup_Applet));
             R_ABORT_UNLESS(BoostThreadResourceLimitLocked(ResourceLimitGroup_System));
