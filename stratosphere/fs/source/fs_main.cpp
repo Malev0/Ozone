@@ -32,7 +32,7 @@ namespace ams {
         namespace {
 
             alignas(os::MemoryPageSize) constinit char g_buffer_pool[1_MB];
-            constexpr size_t HeapSize = 8_MB;
+            constexpr size_t HeapSize = 24_MB; /* Mods are laid over a game in here. */
             alignas(os::MemoryPageSize) constinit u8 g_heap_memory[HeapSize];
             constinit lmem::HeapHandle g_heap_handle = nullptr;
 

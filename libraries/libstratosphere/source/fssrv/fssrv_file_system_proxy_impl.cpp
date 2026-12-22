@@ -23,6 +23,7 @@
 #include "fssrv_emulator_event_notifier.hpp"
 #include "fssrv_emulator_game_card.hpp"
 #include "fssrv_emulator_nca_service.hpp"
+#include "fssrv_emulator_layered_fs.hpp"
 
 namespace ams::fssrv {
 
@@ -152,6 +153,18 @@ namespace ams::fssrv {
 
         bool IsHostBackedStorage(ncm::StorageId storage_id) {
             return storage_id == ncm::StorageId::BuiltInSystem;
+        }
+
+        /* A program's data as the program sees it: with the SD card's mods, which are for the first */
+        /* program of an application.                                                                */
+        Result OpenLayeredDataStorageOfProgram(std::shared_ptr<fs::IStorage> *out, ncm::ProgramId program_id, ncm::StorageId storage_id) {
+            R_TRY(emu::OpenDataStorageOfProgram(out, program_id, storage_id, true));
+            u32 index, count;
+            g_program_index_map.GetIndex(std::addressof(index), std::addressof(count), program_id);
+            if (index == 0) {
+                emu::ApplyDataMods(out, program_id);
+            }
+            R_SUCCEED();
         }
 
         template<typename Interface, typename Adapter>
@@ -723,7 +736,7 @@ namespace ams::fssrv {
         R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
         if (!IsHostBackedStorage(storage_id)) {
             std::shared_ptr<fs::IStorage> storage;
-            R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, storage_id, true));
+            R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, storage_id));
             R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
         }
         R_RETURN((WrapRomFs<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, program_id, storage_id)));
@@ -735,7 +748,7 @@ namespace ams::fssrv {
         R_TRY(GetCallerProgram(std::addressof(program_id), std::addressof(storage_id), m_process_id));
         if (!IsHostBackedStorage(storage_id)) {
             std::shared_ptr<fs::IStorage> storage;
-            R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, storage_id, true));
+            R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, storage_id));
             R_RETURN((WrapStorage<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, std::move(storage))));
         }
         R_RETURN((WrapRomFs<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, program_id, storage_id)));
@@ -748,7 +761,7 @@ namespace ams::fssrv {
             R_SUCCEED();
         }
         std::shared_ptr<fs::IStorage> storage;
-        R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser, true));
+        R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser));
         R_RETURN((WrapStorage<fssrv::sf::IStorageForBatchRead, impl::StorageInterfaceAdapterForBatchRead>(out, std::move(storage))));
     }
 
@@ -758,7 +771,7 @@ namespace ams::fssrv {
             R_SUCCEED();
         }
         std::shared_ptr<fs::IStorage> storage;
-        R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser, true));
+        R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, ncm::StorageId::BuiltInUser));
         R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
@@ -811,7 +824,7 @@ namespace ams::fssrv {
         }
 
         std::shared_ptr<fs::IStorage> storage;
-        R_TRY(emu::OpenDataStorageOfProgram(std::addressof(storage), program_id, storage_id, true));
+        R_TRY(OpenLayeredDataStorageOfProgram(std::addressof(storage), program_id, storage_id));
         R_RETURN((WrapStorage<fssrv::sf::IStorage, impl::StorageInterfaceAdapter>(out, std::move(storage))));
     }
 
@@ -1195,6 +1208,7 @@ namespace ams::fssrv {
             std::shared_ptr<fs::fsa::IFileSystem> nca_fs;
             const Result res = emu::OpenCodeFileSystemOfProgram(std::addressof(nca_fs), program_id, storage_id);
             if (R_SUCCEEDED(res)) {
+                emu::ApplyCodeMods(std::addressof(nca_fs), program_id);
                 R_RETURN(WrapFileSystem(out_fs, std::move(nca_fs)));
             }
             /* The loader may pass no storage (the program is wherever it is installed): try the firmware's directories. */
