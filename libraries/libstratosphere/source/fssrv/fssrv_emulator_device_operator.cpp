@@ -60,6 +60,7 @@ namespace ams::fssrv::emu {
             GameCardDeviceOperation_GetCertificate = 5,
             GameCardDeviceOperation_GetProperties  = 7,
             GameCardDeviceOperation_GetHeaderArea  = 8,
+            GameCardDeviceOperation_SetLaunchFlag  = 0x85, /* Our name. */
         };
 
     }
@@ -91,6 +92,11 @@ namespace ams::fssrv::emu {
 
     Result StorageDeviceOperator::OperateIn(const ams::sf::InNonSecureBuffer &in, s64 offset, s64 size, u32 op) {
         AMS_UNUSED(in, offset, size);
+
+        /* [NOT STOCK] ns sets a one-byte flag (1) on the card's device just before it starts the card's game, and */
+        /* gives up on the game if that fails. What it changes in the device is unknown; a host file has no such state. */
+        R_SUCCEED_IF(this->IsGameCard() && m_is_device && op == GameCardDeviceOperation_SetLaunchFlag);
+
         R_RETURN(this->Unsupported("OperateIn", op));
     }
 
