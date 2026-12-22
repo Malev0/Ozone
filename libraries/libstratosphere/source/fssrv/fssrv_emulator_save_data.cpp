@@ -247,6 +247,31 @@ namespace ams::fssrv::emu {
         R_RETURN(WriteExtraData(fs.get(), save_id, extra));
     }
 
+    Result GetFreeSpaceSizeForSaveData(s64 *out, fs::SaveDataSpaceId space_id) {
+        std::shared_ptr<fs::fsa::IFileSystem> fs;
+        switch (space_id) {
+            case fs::SaveDataSpaceId::SdSystem:
+            case fs::SaveDataSpaceId::SdUser:
+                {
+                    auto *source = GetContentSource();
+                    R_UNLESS(source != nullptr, fs::ResultSdCardAccessFailed());
+                    R_TRY(source->OpenSdCardFileSystem(std::addressof(fs)));
+                }
+                break;
+            case fs::SaveDataSpaceId::Temporary:
+                /* Temporary storage is on the User partition: a console reports the same space for both. */
+                R_TRY(OpenSpaceFileSystem(std::addressof(fs), fs::SaveDataSpaceId::User));
+                break;
+            default:
+                R_TRY(OpenSpaceFileSystem(std::addressof(fs), space_id));
+                break;
+        }
+
+        fs::Path root;
+        R_TRY(MakePath(std::addressof(root), "/"));
+        R_RETURN(fs->GetFreeSpaceSize(out, root));
+    }
+
     Result FindSaveData(s64 *out_count, fs::SaveDataInfo *out, size_t max_count, fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter, s64 skip) {
         *out_count = 0;
 

@@ -254,7 +254,9 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::IsExFatSupported(ams::sf::Out<bool> out) {
-        R_RETURN(NotImplementedForEmulator("IsExFatSupported"));
+        /* The stock Switch 2 FS always reports exFAT support. */
+        *out = true;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::DeleteSaveDataFileSystemBySaveDataAttribute(u8 space_id, const fs::SaveDataAttribute &attribute) {
@@ -700,15 +702,18 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::GetFsVariant(ams::sf::Out<u8> out) {
-        /* Command 1021 [23.0.0+]. Clients read one byte. The meaning of the values is not known  */
-        /* yet; Switch 1 ships two FS builds (with and without exFAT) and the Switch 2 FS this     */
-        /* reimplements is the exFAT build ("fs.exfat"), so this reports 1. Provisional.          */
-        *out = 1;
+        /* Command 1021 [23.0.0+]. Clients read one byte. A retail Switch 2 reports 2; what the */
+        /* other values mean is not known.                                                     */
+        *out = 2;
         R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::GetFreeSpaceSizeForSaveData(ams::sf::Out<s64> out, u8 space_id) {
-        R_RETURN(NotImplementedForEmulator("GetFreeSpaceSizeForSaveData"));
+        /* The free space of the partition that holds the save data space, from our own image. */
+        s64 size = 0;
+        R_TRY(emu::GetFreeSpaceSizeForSaveData(std::addressof(size), static_cast<fs::SaveDataSpaceId>(space_id)));
+        *out = size;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::VerifySaveDataFileSystemBySaveDataSpaceId() {
@@ -792,7 +797,9 @@ namespace ams::fssrv {
     }
 
     Result FileSystemProxyImpl::GetGlobalAccessLogMode(ams::sf::Out<u32> out) {
-        R_RETURN(NotImplementedForEmulator("GetGlobalAccessLogMode"));
+        /* Access logging is off on a retail console, and SetGlobalAccessLogMode is not implemented here. */
+        *out = 0;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::OutputAccessLogToSdCard(const ams::sf::InBuffer &buf) {
@@ -816,11 +823,22 @@ namespace ams::fssrv {
     /* ... */
 
     Result FileSystemProxyImpl::GetProgramIndexForAccessLog(ams::sf::Out<u32> out_idx, ams::sf::Out<u32> out_count) {
-        R_RETURN(NotImplementedForEmulator("GetProgramIndexForAccessLog"));
+        /* A program outside a multi-program application is index 0 of 1. Multi-program applications */
+        /* need RegisterProgramIndexMapInfo, which is not implemented yet.                          */
+        *out_idx   = 0;
+        *out_count = 1;
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::GetFsStackUsage(ams::sf::Out<u32> out, u32 type) {
-        R_RETURN(NotImplementedForEmulator("GetFsStackUsage"));
+        /* Peak stack usage of FS's own thread groups. Our threads are not Nintendo's, so these are the */
+        /* values a retail console reports rather than a measurement.                                  */
+        constexpr const u32 StackUsage[] = { 0x7500, 0x70B0, 0x3620, 0 };
+        if (type >= util::size(StackUsage)) {
+            R_RETURN(NotImplementedForEmulator("GetFsStackUsage (unknown type)"));
+        }
+        *out = StackUsage[type];
+        R_SUCCEED();
     }
 
     Result FileSystemProxyImpl::UnsetSaveDataRootPath() {

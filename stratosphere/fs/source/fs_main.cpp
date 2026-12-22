@@ -140,7 +140,26 @@ namespace ams {
                         switch (id) {
                             case fs::BisPartitionId::DeviceTreeBlob:    name = "/DeviceTreeBlob.bin"; break;
                             case fs::BisPartitionId::CalibrationBinary: name = "/CalibrationBinary.bin"; break;
+                            case fs::BisPartitionId::UserDataRoot:
+                                /* The whole user area, so its size is our image's (the console's is 255550554112). */
+                                R_RETURN(OpenNandImageFile(out));
+                            case fs::BisPartitionId::User:
+                            case fs::BisPartitionId::System:
+                            case fs::BisPartitionId::SystemProperPartition:
+                                /* FS itself has these mounted, and stock refuses a raw storage over them. */
+                                R_THROW(fs::ResultTargetLocked());
+                            case fs::BisPartitionId::BootConfigAndPackage2Part1:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part2:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part3:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part4:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part5:
+                            case fs::BisPartitionId::BootConfigAndPackage2Part6:
+                            case fs::BisPartitionId::SafeMode:
+                            case fs::BisPartitionId::SystemProperEncryption:
+                                /* Not raw storage ids on Switch 2. */
+                                R_THROW(fs::ResultInvalidArgument());
                             default:
+                                /* This includes the two 32 MiB boot partitions (0 and 10), which our image does not have. */
                                 Log("[fs] OpenBisStorage(%u): raw partition not available\n", static_cast<u32>(id));
                                 R_THROW(fs::ResultPartitionNotFound());
                         }

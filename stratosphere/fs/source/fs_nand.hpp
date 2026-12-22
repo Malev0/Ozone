@@ -25,6 +25,9 @@ namespace ams::fs::emu {
 
     bool IsNandAvailable();
 
+    /* The whole image (the console's UserDataRoot), as a read-only file. */
+    Result OpenNandImageFile(std::unique_ptr<fs::fsa::IFile> *out);
+
     /* A FAT BIS partition (CalibrationFile, SafeMode, System, User) as a file system. */
     Result OpenBisFileSystem(std::shared_ptr<fs::fsa::IFileSystem> *out, fs::BisPartitionId id);
 

@@ -37,6 +37,9 @@ namespace ams::fssrv::emu {
     /* Directory saves have no fixed capacity, so extending one only records the new sizes. */
     Result ExtendSaveData(fs::SaveDataSpaceId space_id, fs::SaveDataId save_id, s64 available_size, s64 journal_size);
 
+    /* Free space of the partition that holds a save data space. */
+    Result GetFreeSpaceSizeForSaveData(s64 *out, fs::SaveDataSpaceId space_id);
+
     /* Lists the saves in a space that a filter selects, as the save data indexer's search does. */
     /* The first `skip` matches are passed over, so a reader can continue where it stopped.     */
     Result FindSaveData(s64 *out_count, fs::SaveDataInfo *out, size_t max_count, fs::SaveDataSpaceId space_id, const fs::SaveDataFilter &filter, s64 skip = 0);
