@@ -402,6 +402,19 @@ namespace ams::fs {
                 AMS_ABORT("TODO");
             }
 
+            Result DetachSdCard() {
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result ShutdownStorage() {
+                R_THROW(fs::ResultNotImplemented());
+            }
+
+            Result FixSaveDataCertificate(u8 space_id, const fs::SaveDataAttribute &attribute) {
+                AMS_UNUSED(space_id, attribute);
+                R_THROW(fs::ResultNotImplemented());
+            }
+
             Result GetProcessEnvironmentSource(ams::sf::Out<u8> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
                 AMS_UNUSED(out, path, attr);
                 R_THROW(fs::ResultNotImplemented());

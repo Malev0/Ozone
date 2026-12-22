@@ -871,6 +871,23 @@ namespace ams::fssrv {
         R_RETURN(emu::GetProgramIdByContentPath(out_program_id.GetPointer(), path.str));
     }
 
+    /* [NOT STOCK] The SD card is a host directory, there is no device to detach. */
+    Result FileSystemProxyImpl::DetachSdCard() {
+        R_SUCCEED();
+    }
+
+    /* [NOT STOCK] The storage is host files that are written through, there is no device to shut down. */
+    Result FileSystemProxyImpl::ShutdownStorage() {
+        R_SUCCEED();
+    }
+
+    /* [NOT STOCK] Stock signs the save's certificate again. Our saves are directories without one. */
+    /* HOME sends 0x70 more bytes after the attribute, whose fields are not known.                  */
+    Result FileSystemProxyImpl::FixSaveDataCertificate(u8 space_id, const fs::SaveDataAttribute &attribute) {
+        AMS_UNUSED(space_id, attribute);
+        R_SUCCEED();
+    }
+
     Result FileSystemProxyImpl::GetProcessEnvironmentSource(ams::sf::Out<u8> out, const fssrv::sf::FspPath &path, fs::ContentAttributes attr) {
         /* Command 660 of Switch 2: 0 for a Switch 1 program and 1 for a Switch 2 one, which ns compares with */
         /* the platform in its content meta. [NOT STOCK] Stock's way to tell them apart is not known. The     */
