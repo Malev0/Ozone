@@ -51,6 +51,13 @@ namespace ams::fs {
         R_DEFINE_ERROR_RANGE(GameCardAccessFailed, 2500, 2999);
             R_DEFINE_ERROR_RESULT(GameCardPreconditionViolation, 2503);
 
+            /* [STOCK] Seen from the 23.0.1 ns client and FS (0x170e02, 0x171402, 0x172002, 0x172202). */
+            /* [NOT STOCK] The names are ours; Nintendo's are unknown.                                */
+            R_DEFINE_ERROR_RESULT(GameCardNotInserted,               2951);
+            R_DEFINE_ERROR_RESULT(GameCardInvalidHandle,             2954);
+            R_DEFINE_ERROR_RESULT(GameCardStaleHandleForNormalArea,  2960);
+            R_DEFINE_ERROR_RESULT(GameCardStaleHandleForSecureArea,  2961);
+
             R_DEFINE_ERROR_RANGE(GameCardCardAccessFailure, 2530, 2559);
                 R_DEFINE_ERROR_RANGE(CameCardWrongCard, 2543, 2546);
                     R_DEFINE_ERROR_RESULT(GameCardInitialDataMismatch,      2544);

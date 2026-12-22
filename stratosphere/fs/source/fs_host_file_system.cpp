@@ -197,6 +197,26 @@ namespace ams::fs::emu {
         util::Strlcpy(m_root, root, sizeof(m_root));
     }
 
+    Result OpenHostFile(std::unique_ptr<fs::fsa::IFile> *out, const char *host_path) {
+        const s64 handle = semihosting::Open(host_path, semihosting::OpenMode_ReadBinary);
+        R_UNLESS(handle >= 0, fs::ResultPathNotFound());
+
+        const s64 size = semihosting::GetLength(handle);
+        if (size < 0) {
+            semihosting::Close(handle);
+            R_THROW(fs::ResultPathNotFound());
+        }
+
+        auto file = std::make_unique<HostFile>(handle, size);
+        if (file == nullptr) {
+            semihosting::Close(handle);
+            R_THROW(fs::ResultAllocationMemoryFailedInLocalFileSystemA());
+        }
+
+        *out = std::move(file);
+        R_SUCCEED();
+    }
+
     bool HostFileSystem::MakeHostPath(char *dst, size_t dst_size, const fs::Path &path) const {
         const char *rel = path.GetString();
         while (*rel == '/') {
