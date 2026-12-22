@@ -190,7 +190,12 @@ namespace ams::kern {
                 /* Heap should be equal to the total memory size, minimum 8 GB, maximum 32 GB. */
                 /* Alias should be equal to 8 * heap size, maximum 128 GB. */
                 const size_t heap_size  = std::max(std::min(util::AlignUp(total_memory_size, 1_GB), 32_GB), 8_GB);
+                /* NOTE: A retail Switch 2 (12 GB) has a 12 GB heap region, but a 128 GB alias region. */
+                #if defined(ATMOSPHERE_BOARD_QEMU_VIRT)
+                const size_t alias_size = 128_GB;
+                #else
                 const size_t alias_size = std::min(heap_size * 8, 128_GB);
+                #endif
 
                 /* Set the address space sizes. */
                 KAddressSpaceInfo::SetAddressSpaceSize(39, KAddressSpaceInfo::Type_Heap,  heap_size);
